@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Frontend-only prototype: all data comes from `src/lib/mock-data.ts` and is held in the in-memory store `src/lib/store.tsx`. Why: a custom backend will replace the store later without touching pages.
+- Pages read and write data only through `useStore()`; never import mutable data straight into a page. Why: one seam to swap for real API calls.
+- Shared UI lives in `src/components` (`DataTable`, `KpiCard`, `SectionCard`, `PageHeader`, `StatusBadge`, `Segmented`); pages compose these instead of restyling tables and cards. Why: consistent look across all sections.
+- Number, Scoops and rupee formatting and the Scoops-to-rupee rate live in `src/lib/format.ts`. Why: one source for programme maths.
