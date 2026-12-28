@@ -10,12 +10,24 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as BroadcastsRouteImport } from './routes/broadcasts'
 import { Route as RegionsRouteImport } from './routes/regions'
+import { Route as ReportsRouteImport } from './routes/reports'
+import { Route as RewardsRouteImport } from './routes/rewards'
+import { Route as RulesRouteImport } from './routes/rules'
+import { Route as ScoopsRouteImport } from './routes/scoops'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as TeamRouteImport } from './routes/team'
+import { Route as UploadsRouteImport } from './routes/uploads'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BroadcastsRoute = BroadcastsRouteImport.update({
+  id: '/broadcasts',
+  path: '/broadcasts',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RegionsRoute = RegionsRouteImport.update({
@@ -23,40 +35,129 @@ const RegionsRoute = RegionsRouteImport.update({
   path: '/regions',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ReportsRoute = ReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RewardsRoute = RewardsRouteImport.update({
+  id: '/rewards',
+  path: '/rewards',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RulesRoute = RulesRouteImport.update({
+  id: '/rules',
+  path: '/rules',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ScoopsRoute = ScoopsRouteImport.update({
+  id: '/scoops',
+  path: '/scoops',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TeamRoute = TeamRouteImport.update({
   id: '/team',
   path: '/team',
   getParentRoute: () => rootRouteImport,
 } as any)
+const UploadsRoute = UploadsRouteImport.update({
+  id: '/uploads',
+  path: '/uploads',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/broadcasts': typeof BroadcastsRoute
   '/regions': typeof RegionsRoute
+  '/reports': typeof ReportsRoute
+  '/rewards': typeof RewardsRoute
+  '/rules': typeof RulesRoute
+  '/scoops': typeof ScoopsRoute
+  '/settings': typeof SettingsRoute
   '/team': typeof TeamRoute
+  '/uploads': typeof UploadsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/broadcasts': typeof BroadcastsRoute
   '/regions': typeof RegionsRoute
+  '/reports': typeof ReportsRoute
+  '/rewards': typeof RewardsRoute
+  '/rules': typeof RulesRoute
+  '/scoops': typeof ScoopsRoute
+  '/settings': typeof SettingsRoute
   '/team': typeof TeamRoute
+  '/uploads': typeof UploadsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/broadcasts': typeof BroadcastsRoute
   '/regions': typeof RegionsRoute
+  '/reports': typeof ReportsRoute
+  '/rewards': typeof RewardsRoute
+  '/rules': typeof RulesRoute
+  '/scoops': typeof ScoopsRoute
+  '/settings': typeof SettingsRoute
   '/team': typeof TeamRoute
+  '/uploads': typeof UploadsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/regions' | '/team'
+  fullPaths:
+    | '/'
+    | '/broadcasts'
+    | '/regions'
+    | '/reports'
+    | '/rewards'
+    | '/rules'
+    | '/scoops'
+    | '/settings'
+    | '/team'
+    | '/uploads'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/regions' | '/team'
-  id: '__root__' | '/' | '/regions' | '/team'
+  to:
+    | '/'
+    | '/broadcasts'
+    | '/regions'
+    | '/reports'
+    | '/rewards'
+    | '/rules'
+    | '/scoops'
+    | '/settings'
+    | '/team'
+    | '/uploads'
+  id:
+    | '__root__'
+    | '/'
+    | '/broadcasts'
+    | '/regions'
+    | '/reports'
+    | '/rewards'
+    | '/rules'
+    | '/scoops'
+    | '/settings'
+    | '/team'
+    | '/uploads'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  BroadcastsRoute: typeof BroadcastsRoute
   RegionsRoute: typeof RegionsRoute
+  ReportsRoute: typeof ReportsRoute
+  RewardsRoute: typeof RewardsRoute
+  RulesRoute: typeof RulesRoute
+  ScoopsRoute: typeof ScoopsRoute
+  SettingsRoute: typeof SettingsRoute
   TeamRoute: typeof TeamRoute
+  UploadsRoute: typeof UploadsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -68,11 +169,53 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/broadcasts': {
+      id: '/broadcasts'
+      path: '/broadcasts'
+      fullPath: '/broadcasts'
+      preLoaderRoute: typeof BroadcastsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/regions': {
       id: '/regions'
       path: '/regions'
       fullPath: '/regions'
       preLoaderRoute: typeof RegionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reports': {
+      id: '/reports'
+      path: '/reports'
+      fullPath: '/reports'
+      preLoaderRoute: typeof ReportsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rewards': {
+      id: '/rewards'
+      path: '/rewards'
+      fullPath: '/rewards'
+      preLoaderRoute: typeof RewardsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rules': {
+      id: '/rules'
+      path: '/rules'
+      fullPath: '/rules'
+      preLoaderRoute: typeof RulesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/scoops': {
+      id: '/scoops'
+      path: '/scoops'
+      fullPath: '/scoops'
+      preLoaderRoute: typeof ScoopsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/team': {
@@ -82,13 +225,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TeamRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/uploads': {
+      id: '/uploads'
+      path: '/uploads'
+      fullPath: '/uploads'
+      preLoaderRoute: typeof UploadsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  BroadcastsRoute: BroadcastsRoute,
   RegionsRoute: RegionsRoute,
+  ReportsRoute: ReportsRoute,
+  RewardsRoute: RewardsRoute,
+  RulesRoute: RulesRoute,
+  ScoopsRoute: ScoopsRoute,
+  SettingsRoute: SettingsRoute,
   TeamRoute: TeamRoute,
+  UploadsRoute: UploadsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
