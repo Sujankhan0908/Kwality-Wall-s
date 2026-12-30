@@ -1,24 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { SectionPending } from "@/components/section-pending";
+import { RewardsPage } from "@/ho/pages/rewards-page";
 
 const title = "Rewards Catalogue";
-const description = "Reward categories, vouchers, products, prices and availability.";
+const subtitle = "Manage the rewards available to Scoop Club members.";
 
 export const Route = createFileRoute("/rewards")({
   head: () => ({
     meta: [
       { title: `${title} · SCOOP CLUB HO Admin` },
-      { name: "description", content: description },
+      { name: "description", content: subtitle },
       { property: "og:title", content: `${title} · SCOOP CLUB HO Admin` },
-      { property: "og:description", content: description },
+      { property: "og:description", content: subtitle },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: Page,
+  component: RewardsPage,
 });
-
-function Page() {
-  return <SectionPending title={title} description={description} />;
-}

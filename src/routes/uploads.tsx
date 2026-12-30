@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { SectionPending } from "@/components/section-pending";
+import { UploadsPage } from "@/ho/pages/uploads-page";
 
 const title = "Data Uploads";
-const description = "Excel and CSV uploads, upload history, processing status and error reports.";
+const description = "Manage programme data imports and monitor upload activity.";
 
 export const Route = createFileRoute("/uploads")({
   head: () => ({
@@ -16,9 +16,5 @@ export const Route = createFileRoute("/uploads")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: Page,
+  component: UploadsPage,
 });
-
-function Page() {
-  return <SectionPending title={title} description={description} />;
-}

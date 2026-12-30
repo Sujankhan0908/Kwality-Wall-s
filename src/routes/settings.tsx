@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { SectionPending } from "@/components/section-pending";
+import { SettingsPage } from "@/ho/pages/settings-page";
 
 const title = "Settings";
-const description = "Dashboard configuration and administrative preferences.";
+const description =
+  "Manage programme configuration, administrator preferences and dashboard settings.";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -16,9 +17,5 @@ export const Route = createFileRoute("/settings")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: Page,
+  component: SettingsPage,
 });
-
-function Page() {
-  return <SectionPending title={title} description={description} />;
-}

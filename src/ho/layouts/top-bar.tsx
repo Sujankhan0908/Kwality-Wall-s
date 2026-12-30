@@ -1,30 +1,53 @@
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { Bell, ChevronDown, Search } from "lucide-react";
+import { Bell, ChevronDown, LogOut, Search } from "lucide-react";
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { useAuth } from "@/lib/auth-context";
 import { useStore } from "@/lib/store";
 
 import { navItems } from "./nav";
 
 const alerts = [
   { title: "Data dump processed", detail: "4,812 users refreshed · 0 errors", time: "Tue, 10:30" },
-  { title: "3,580 outlets placed but not billed", detail: "East and West have the most", time: "Mon, 18:00" },
-  { title: "Air cooler 55L is out of stock", detail: "Hidden from the catalogue", time: "Sun, 09:12" },
+  {
+    title: "Air cooler 55L is out of stock",
+    detail: "Hidden from the catalogue",
+    time: "Sun, 09:12",
+  },
 ];
 
 export function TopBar() {
   const pathname = useRouterState({ select: (router) => router.location.pathname });
   const navigate = useNavigate();
   const { users, settings } = useStore();
+  const { currentUser, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const current = navItems.find((item) => item.url === pathname);
+  const displayName = currentUser?.name ?? settings.adminName;
+  const initials = displayName
+    .split(" ")
+    .map((p) => p.charAt(0))
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -38,22 +61,26 @@ export function TopBar() {
   }, []);
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-card/95 px-4 backdrop-blur md:px-6">
+    <header className="sticky top-0 z-20 flex h-14 items-center gap-2.5 border-b bg-card/95 px-4 backdrop-blur md:px-6">
       <SidebarTrigger aria-label="Toggle sidebar" />
       <div className="hidden min-w-0 items-center gap-2 text-sm md:flex">
         <span className="text-muted-foreground">HO Admin</span>
-        <span className="text-muted-foreground" aria-hidden="true">/</span>
+        <span className="text-muted-foreground" aria-hidden="true">
+          /
+        </span>
         <span className="truncate font-semibold">{current?.title ?? "Page"}</span>
       </div>
 
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="ml-auto flex h-9 w-full max-w-xs cursor-pointer items-center gap-2 rounded-lg border bg-background px-3 text-sm text-muted-foreground transition-colors hover:border-input hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        className="ml-auto flex h-9 min-w-0 flex-1 sm:max-w-xs cursor-pointer items-center gap-2 rounded-lg border bg-background px-3 text-sm text-muted-foreground transition-colors hover:border-input hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Search className="size-4" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate text-left">Search pages and people</span>
-        <kbd className="hidden rounded border bg-card px-1.5 text-[10px] font-semibold lg:inline">Ctrl K</kbd>
+        <kbd className="hidden rounded border bg-card px-1.5 text-[10px] font-semibold lg:inline">
+          Ctrl K
+        </kbd>
       </button>
 
       <span className="hidden rounded-full border border-dashed px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground lg:inline">
@@ -62,9 +89,17 @@ export function TopBar() {
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="relative shrink-0" aria-label="Notifications">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="relative shrink-0"
+            aria-label="Notifications"
+          >
             <Bell aria-hidden="true" />
-            <span className="absolute right-2 top-2 size-2 rounded-full bg-primary ring-2 ring-card" aria-hidden="true" />
+            <span
+              className="absolute right-2 top-2 size-2 rounded-full bg-primary ring-2 ring-card"
+              aria-hidden="true"
+            />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-80">
@@ -82,23 +117,45 @@ export function TopBar() {
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button type="button" className="flex shrink-0 cursor-pointer items-center gap-2 rounded-lg p-1 pr-2 transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" aria-label="Account menu">
-            <span className="inline-flex size-8 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">HO</span>
-            <span className="hidden text-left leading-tight xl:block">
-              <span className="block text-sm font-semibold">{settings.adminName}</span>
-              <span className="block text-[11px] text-muted-foreground">Administrator</span>
+          <button
+            type="button"
+            className="flex shrink-0 cursor-pointer items-center gap-2 rounded-lg p-1 pr-2 transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Account menu"
+          >
+            <span className="inline-flex size-8 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">
+              {initials || "HO"}
             </span>
-            <ChevronDown className="hidden size-4 text-muted-foreground xl:block" aria-hidden="true" />
+            <span className="hidden text-left leading-tight xl:block">
+              <span className="block text-sm font-semibold">{displayName}</span>
+              <span className="block text-[11px] text-muted-foreground">HO Administrator</span>
+            </span>
+            <ChevronDown
+              className="hidden size-4 text-muted-foreground xl:block"
+              aria-hidden="true"
+            />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
           <DropdownMenuLabel>
-            <span className="block">{settings.adminName}</span>
-            <span className="block text-xs font-normal text-muted-foreground">{settings.adminEmail}</span>
+            <span className="block">{displayName}</span>
+            <span className="block text-xs font-normal text-muted-foreground">
+              HO Administrator · {settings.adminEmail}
+            </span>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => navigate({ to: "/settings" })}>Settings</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => toast.info("Sign-in is not part of this demo.")}>Sign out</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => navigate({ to: "/settings" })}>
+            Settings
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => {
+              signOut();
+              navigate({ to: "/login" });
+            }}
+            className="text-destructive focus:text-destructive"
+          >
+            <LogOut className="mr-2 size-4" aria-hidden="true" />
+            Sign out
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 

@@ -1,12 +1,19 @@
-/** Programme conversion rate: 2 Scoops = ₹1. */
-export const SCOOPS_PER_RUPEE = 2;
+/** Default programme conversion rate: 1 Scoop = ₹1. */
+export const SCOOPS_PER_RUPEE = 1;
 
-export function scoopsToRupees(scoops: number): number {
-  return scoops / SCOOPS_PER_RUPEE;
+export function scoopsToRupees(scoops: number, scoopsPerRupee = SCOOPS_PER_RUPEE): number {
+  const rate = scoopsPerRupee > 0 ? scoopsPerRupee : SCOOPS_PER_RUPEE;
+  return scoops / rate;
 }
 
-export function rupeesToScoops(rupees: number): number {
-  return rupees * SCOOPS_PER_RUPEE;
+export function rupeesToScoops(rupees: number, scoopsPerRupee = SCOOPS_PER_RUPEE): number {
+  const rate = scoopsPerRupee > 0 ? scoopsPerRupee : SCOOPS_PER_RUPEE;
+  return rupees * rate;
+}
+
+export function formatScoopRate(scoopsPerRupee = SCOOPS_PER_RUPEE): string {
+  const rate = scoopsPerRupee > 0 ? scoopsPerRupee : SCOOPS_PER_RUPEE;
+  return `${rate} ${rate === 1 ? "Scoop" : "Scoops"} = ₹1`;
 }
 
 const indian = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });

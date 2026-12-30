@@ -3,17 +3,24 @@ import {
   Outlet,
   Link,
   createRootRouteWithContext,
+  useNavigate,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 
-import { AppSidebar } from "@/components/layout/app-sidebar";
-import { TopBar } from "@/components/layout/top-bar";
+import { AsmSidebar } from "@/asm/layouts/asm-sidebar";
+import { AsmTopBar } from "@/asm/layouts/asm-top-bar";
+import { AppSidebar } from "@/ho/layouts/app-sidebar";
+import { TopBar } from "@/ho/layouts/top-bar";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
+import { AuthProvider, useAuth } from "@/lib/auth-context";
+import { enforceRouteAccess, getHomePathForRole, isAsmPath } from "@/lib/route-guard";
 import { StoreProvider } from "@/lib/store";
 
 import appCss from "../styles.css?url";
@@ -88,10 +95,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "SCOOP CLUB · HO Admin" },
-      { name: "description", content: "Head Office admin dashboard for SCOOP CLUB, the Kwality Wall's employee rewards programme." },
+      {
+        name: "description",
+        content:
+          "Head Office admin dashboard for SCOOP CLUB, the Kwality Wall's employee rewards programme.",
+      },
       { name: "author", content: "SCOOP CLUB" },
       { property: "og:title", content: "SCOOP CLUB · HO Admin" },
-      { property: "og:description", content: "Head Office admin dashboard for SCOOP CLUB, the Kwality Wall's employee rewards programme." },
+      {
+        property: "og:description",
+        content:
+          "Head Office admin dashboard for SCOOP CLUB, the Kwality Wall's employee rewards programme.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -100,7 +115,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+      { rel: "icon", href: "/assets/branding/kwality-walls-red.png", type: "image/png" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
@@ -109,6 +124,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
     ],
   }),
+  beforeLoad: ({ location }) => {
+    enforceRouteAccess(location.pathname, location.href);
+  },
   shellComponent: RootShell,
   component: RootComponent,
   notFoundComponent: NotFoundComponent,
@@ -135,23 +153,91 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <StoreProvider>
-        <SidebarProvider>
-          <div className="flex min-h-screen w-full">
-            <AppSidebar />
-            <div className="flex min-w-0 flex-1 flex-col">
-              <TopBar />
-              <main className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-6 md:px-8">
-                {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-                <Outlet />
-              </main>
-              <footer className="border-t px-4 py-3 text-xs text-muted-foreground md:px-8">
-                SCOOP CLUB · Kwality Wall's employee rewards · All figures are illustrative demo data.
-              </footer>
-            </div>
-          </div>
+        <AuthProvider>
+          <RootContent />
           <Toaster position="bottom-right" richColors />
-        </SidebarProvider>
+        </AuthProvider>
       </StoreProvider>
     </QueryClientProvider>
+  );
+}
+
+function RootContent() {
+  const navigate = useNavigate();
+  const { currentUser } = useAuth();
+  const { pathname, href } = useRouterState({
+    select: (router) => ({
+      pathname: router.location.pathname,
+      href: router.location.href,
+    }),
+  });
+  const [hydrated, setHydrated] = useState(false);
+
+  const isLogin = pathname === "/login";
+  const isAsm = isAsmPath(pathname);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+
+  const needsLoginRedirect = hydrated && !isLogin && !currentUser;
+  const needsHomeRedirect = hydrated && isLogin && Boolean(currentUser);
+  const needsAsmAccessRedirect = hydrated && currentUser?.role === "ASM" && !isAsm;
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (needsLoginRedirect) {
+      void navigate({ to: "/login", search: { redirect: href }, replace: true });
+      return;
+    }
+    if (needsHomeRedirect && currentUser) {
+      void navigate({ to: getHomePathForRole(currentUser.role), replace: true });
+      return;
+    }
+    if (needsAsmAccessRedirect) {
+      toast.error("You don't have access to that page");
+      void navigate({ to: "/asm", replace: true });
+    }
+  }, [
+    hydrated,
+    needsLoginRedirect,
+    needsHomeRedirect,
+    needsAsmAccessRedirect,
+    currentUser,
+    href,
+    navigate,
+  ]);
+
+  // Never render protected dashboard routes on SSR, before hydration, or when unauthenticated/unauthorized
+  if (!hydrated || needsLoginRedirect || needsHomeRedirect || needsAsmAccessRedirect) {
+    return <div className="min-h-screen w-full bg-background" />;
+  }
+
+  if (isLogin) {
+    return <Outlet />;
+  }
+
+  return (
+    <SidebarProvider>
+      <div
+        className={
+          isAsm
+            ? "flex min-h-screen w-full overflow-x-hidden bg-[#FFFFFF] text-[#222222] [--background:#ffffff] [--foreground:#222222] [--muted:#f5f5f5] [--muted-foreground:#737373]"
+            : "flex min-h-screen w-full overflow-x-hidden"
+        }
+      >
+        {isAsm ? <AsmSidebar /> : <AppSidebar />}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {isAsm ? <AsmTopBar /> : <TopBar />}
+          <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 px-3 py-3.5 sm:px-4 sm:py-4 md:px-6 md:py-5">
+            {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+            <Outlet />
+          </main>
+          <footer className="border-t px-4 py-2.5 text-xs text-muted-foreground md:px-6">
+            SCOOP CLUB · Kwality Wall's employee rewards · All figures are illustrative demo data.
+          </footer>
+        </div>
+      </div>
+    </SidebarProvider>
   );
 }

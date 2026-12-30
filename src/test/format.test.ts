@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { formatCompact, rupeesToScoops, scoopsToRupees } from "@/lib/format";
+import { formatCompact, formatScoopRate, rupeesToScoops, scoopsToRupees } from "@/lib/format";
 
 describe("Scoops conversion", () => {
-  it("values 2 Scoops at ₹1", () => {
-    expect(scoopsToRupees(2)).toBe(1);
-    expect(rupeesToScoops(500)).toBe(1000);
+  it("values 1 Scoop at ₹1 by default", () => {
+    expect(scoopsToRupees(1)).toBe(1);
+    expect(rupeesToScoops(500)).toBe(500);
+    expect(formatScoopRate()).toBe("1 Scoop = ₹1");
+    expect(scoopsToRupees(10, 2)).toBe(5);
   });
 
   it("shows large amounts in lakh and crore", () => {

@@ -1,4 +1,12 @@
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Download, Search } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsUpDown,
+  Download,
+  Search,
+} from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -37,8 +45,19 @@ interface DataTableProps<T> {
 }
 
 export function DataTable<T>({
-  data, columns, rowKey, searchText, searchPlaceholder = "Search", query, onQueryChange, toolbar,
-  pageSize = 10, onRowClick, exportName, initialSort, emptyMessage = "No records match your filters.",
+  data,
+  columns,
+  rowKey,
+  searchText,
+  searchPlaceholder = "Search",
+  query,
+  onQueryChange,
+  toolbar,
+  pageSize = 10,
+  onRowClick,
+  exportName,
+  initialSort,
+  emptyMessage = "No records match your filters.",
 }: DataTableProps<T>) {
   const [localQuery, setLocalQuery] = useState("");
   const [sort, setSort] = useState(initialSort ?? null);
@@ -53,7 +72,10 @@ export function DataTable<T>({
 
   const rows = useMemo(() => {
     const needle = activeQuery.trim().toLowerCase();
-    let result = needle && searchText ? data.filter((row) => searchText(row).toLowerCase().includes(needle)) : data;
+    let result =
+      needle && searchText
+        ? data.filter((row) => searchText(row).toLowerCase().includes(needle))
+        : data;
     const column = sort ? columns.find((c) => c.key === sort.key) : undefined;
     const getValue = column?.sortValue;
     if (sort && getValue) {
@@ -61,7 +83,8 @@ export function DataTable<T>({
       result = [...result].sort((a, b) => {
         const left = getValue(a);
         const right = getValue(b);
-        if (typeof left === "number" && typeof right === "number") return (left - right) * direction;
+        if (typeof left === "number" && typeof right === "number")
+          return (left - right) * direction;
         return String(left).localeCompare(String(right)) * direction;
       });
     }
@@ -96,10 +119,13 @@ export function DataTable<T>({
   return (
     <div className="min-w-0">
       {hasToolbar ? (
-        <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
           {searchText ? (
-            <div className="relative w-full sm:w-64">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <div className="relative w-full sm:w-56 md:w-64">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
               <Input
                 type="search"
                 value={activeQuery}
@@ -120,8 +146,8 @@ export function DataTable<T>({
         </div>
       ) : null}
 
-      <div className="overflow-x-auto rounded-lg border">
-        <table className="w-full min-w-max text-sm">
+      <div className="w-full overflow-x-auto rounded-lg border [scrollbar-width:thin]">
+        <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/60">
               {columns.map((column) => {
@@ -130,8 +156,13 @@ export function DataTable<T>({
                   <th
                     key={column.key}
                     scope="col"
-                    aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : "none"}
-                    className={cn("h-10 whitespace-nowrap px-4 text-xs font-semibold text-muted-foreground", column.align === "right" ? "text-right" : "text-left")}
+                    aria-sort={
+                      sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : "none"
+                    }
+                    className={cn(
+                      "h-9 whitespace-nowrap px-3 text-xs font-semibold text-muted-foreground",
+                      column.align === "right" ? "text-right" : "text-left",
+                    )}
                   >
                     {column.sortValue ? (
                       <button
@@ -143,7 +174,13 @@ export function DataTable<T>({
                         )}
                       >
                         {column.header}
-                        {sorted === "asc" ? <ArrowUp className="size-3.5" aria-hidden="true" /> : sorted === "desc" ? <ArrowDown className="size-3.5" aria-hidden="true" /> : <ChevronsUpDown className="size-3.5 opacity-50" aria-hidden="true" />}
+                        {sorted === "asc" ? (
+                          <ArrowUp className="size-3.5" aria-hidden="true" />
+                        ) : sorted === "desc" ? (
+                          <ArrowDown className="size-3.5" aria-hidden="true" />
+                        ) : (
+                          <ChevronsUpDown className="size-3.5 opacity-50" aria-hidden="true" />
+                        )}
                       </button>
                     ) : (
                       column.header
@@ -156,7 +193,10 @@ export function DataTable<T>({
           <tbody>
             {visible.length === 0 ? (
               <tr>
-                <td colSpan={columns.length} className="px-4 py-10 text-center text-sm text-muted-foreground">
+                <td
+                  colSpan={columns.length}
+                  className="px-4 py-10 text-center text-sm text-muted-foreground"
+                >
                   {emptyMessage}
                 </td>
               </tr>
@@ -165,10 +205,20 @@ export function DataTable<T>({
                 <tr
                   key={rowKey(row)}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={cn("border-b last:border-b-0 transition-colors hover:bg-muted/40", onRowClick && "cursor-pointer")}
+                  className={cn(
+                    "border-b last:border-b-0 transition-colors hover:bg-muted/40",
+                    onRowClick && "cursor-pointer",
+                  )}
                 >
                   {columns.map((column) => (
-                    <td key={column.key} className={cn("px-4 py-3 align-middle", column.align === "right" && "text-right tabular-nums", column.className)}>
+                    <td
+                      key={column.key}
+                      className={cn(
+                        "px-3 py-2 align-middle",
+                        column.align === "right" && "text-right tabular-nums",
+                        column.className,
+                      )}
+                    >
                       {column.cell(row)}
                     </td>
                   ))}
@@ -182,16 +232,31 @@ export function DataTable<T>({
       {rows.length > pageSize ? (
         <div className="mt-3 flex items-center justify-between gap-3 text-xs text-muted-foreground">
           <span>
-            {current * pageSize + 1}–{Math.min(rows.length, (current + 1) * pageSize)} of {rows.length}
+            {current * pageSize + 1}–{Math.min(rows.length, (current + 1) * pageSize)} of{" "}
+            {rows.length}
           </span>
           <div className="flex items-center gap-1">
-            <Button variant="outline" size="icon" className="size-8" disabled={current === 0} onClick={() => setPage(current - 1)} aria-label="Previous page">
+            <Button
+              variant="outline"
+              size="icon"
+              className="size-8"
+              disabled={current === 0}
+              onClick={() => setPage(current - 1)}
+              aria-label="Previous page"
+            >
               <ChevronLeft aria-hidden="true" />
             </Button>
             <span className="px-2 tabular-nums">
               Page {current + 1} of {pageCount}
             </span>
-            <Button variant="outline" size="icon" className="size-8" disabled={current >= pageCount - 1} onClick={() => setPage(current + 1)} aria-label="Next page">
+            <Button
+              variant="outline"
+              size="icon"
+              className="size-8"
+              disabled={current >= pageCount - 1}
+              onClick={() => setPage(current + 1)}
+              aria-label="Next page"
+            >
               <ChevronRight aria-hidden="true" />
             </Button>
           </div>

@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { SectionPending } from "@/components/section-pending";
+import { ScoopsPage } from "@/ho/pages/scoops-page";
 
 const title = "Scoops Management";
-const description = "Scoops issued, redeemed, balances and outstanding liability.";
+const description =
+  "Monitor Scoops issued, redeemed, adjusted, and outstanding across the Scoop Club programme.";
 
 export const Route = createFileRoute("/scoops")({
   head: () => ({
@@ -16,9 +17,5 @@ export const Route = createFileRoute("/scoops")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: Page,
+  component: ScoopsPage,
 });
-
-function Page() {
-  return <SectionPending title={title} description={description} />;
-}

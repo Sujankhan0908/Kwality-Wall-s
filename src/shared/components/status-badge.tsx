@@ -12,9 +12,25 @@ const tones: Record<Tone, string> = {
   neutral: "bg-muted text-muted-foreground",
 };
 
-export function StatusBadge({ tone = "neutral", children, dot = true, className }: { tone?: Tone | undefined; children: ReactNode; dot?: boolean | undefined; className?: string | undefined }) {
+export function StatusBadge({
+  tone = "neutral",
+  children,
+  dot = true,
+  className,
+}: {
+  tone?: Tone | undefined;
+  children: ReactNode;
+  dot?: boolean | undefined;
+  className?: string | undefined;
+}) {
   return (
-    <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold", tones[tone], className)}>
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold",
+        tones[tone],
+        className,
+      )}
+    >
       {dot ? <span className="size-1.5 rounded-full bg-current" aria-hidden="true" /> : null}
       {children}
     </span>

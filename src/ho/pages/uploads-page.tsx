@@ -1,0 +1,1132 @@
+import {
+  AlertTriangle,
+  Calendar,
+  CheckCircle2,
+  CloudUpload,
+  Database,
+  Download,
+  Eye,
+  FileSpreadsheet,
+  Loader2,
+  Lock,
+  MoreHorizontal,
+  Upload,
+  X,
+  XCircle,
+} from "lucide-react";
+import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { toast } from "sonner";
+
+import { DataTable, type Column } from "@/shared/components/data-table";
+import { FilterSelect } from "@/shared/components/filter-select";
+import { KpiCard } from "@/shared/components/kpi-card";
+import { PageHeader } from "@/shared/components/page-header";
+import { SectionCard } from "@/shared/components/section-card";
+import { StatusBadge, type Tone } from "@/shared/components/status-badge";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { downloadCsv } from "@/lib/export";
+import { formatNumber, percent } from "@/lib/format";
+import { getUserRollup } from "@/lib/metrics";
+import {
+  sampleUploadErrors,
+  UPLOAD_TYPE_FIELDS,
+  UPLOAD_TYPES,
+  type UploadRecord,
+  type UploadStatus,
+  type UploadType,
+} from "@/lib/mock-data";
+import { useStore } from "@/lib/store";
+import { cn } from "@/lib/utils";
+
+const title = "Data Uploads";
+const description = "Manage programme data imports and monitor upload activity.";
+
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const ALLOWED_EXTENSIONS = [".csv", ".xlsx", ".xls"] as const;
+
+const statusTone: Record<UploadStatus, Tone> = {
+  Completed: "success",
+  "Completed with errors": "warning",
+  Failed: "danger",
+};
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function validateUploadFile(file: File): string | null {
+  const lower = file.name.toLowerCase();
+  const hasAllowedExtension = ALLOWED_EXTENSIONS.some((ext) => lower.endsWith(ext));
+  if (!hasAllowedExtension) {
+    return "Unsupported file format. Please upload a .csv, .xlsx, or .xls file.";
+  }
+  if (file.size <= 0) {
+    return "The selected file is empty. Please choose a valid data file.";
+  }
+  if (file.size > MAX_FILE_BYTES) {
+    return "File exceeds the 25 MB size limit. Please split the file and try again.";
+  }
+  return null;
+}
+
+function formatNowLabel(): string {
+  const now = new Date();
+  const weekday = now.toLocaleDateString("en-IN", { weekday: "short" });
+  const day = now.toLocaleDateString("en-IN", { day: "numeric" });
+  const month = now.toLocaleDateString("en-IN", { month: "short" });
+  const time = now.toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  return `${weekday}, ${day} ${month}, ${time}`;
+}
+
+const MONTH_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+type MonthAccess = "current" | "previous" | "older" | "future";
+
+function toMonthKey(year: number, monthIndex: number): string {
+  return `${year}-${String(monthIndex + 1).padStart(2, "0")}`;
+}
+
+function getMonthAccess(
+  year: number,
+  monthIndex: number,
+  now: Date,
+): { access: MonthAccess; opensOn: string } {
+  const curYear = now.getFullYear();
+  const curMonth = now.getMonth();
+  const prevYear = curMonth === 0 ? curYear - 1 : curYear;
+  const prevMonth = curMonth === 0 ? 11 : curMonth - 1;
+
+  if (year === curYear && monthIndex === curMonth) {
+    return { access: "current", opensOn: "" };
+  }
+  if (year === prevYear && monthIndex === prevMonth) {
+    return { access: "previous", opensOn: "" };
+  }
+  if (year > curYear || (year === curYear && monthIndex > curMonth)) {
+    return { access: "future", opensOn: `Opens on 1 ${MONTH_SHORT[monthIndex]} ${year}` };
+  }
+  return { access: "older", opensOn: "" };
+}
+
+export function UploadsPage() {
+  const { uploads, setUploads, monthlyData, setMonthlyData, users, settings } = useStore();
+
+  const now = useMemo(() => new Date(), []);
+  const currentYear = now.getFullYear();
+  const currentMonthIndex = now.getMonth();
+  const prevYear = currentMonthIndex === 0 ? currentYear - 1 : currentYear;
+  const prevMonthIndex = currentMonthIndex === 0 ? 11 : currentMonthIndex - 1;
+
+  const currentMonthKey = toMonthKey(currentYear, currentMonthIndex);
+  const previousMonthKey = toMonthKey(prevYear, prevMonthIndex);
+  const eligibleMonths = useMemo(
+    () => [
+      { key: currentMonthKey, label: `${MONTH_SHORT[currentMonthIndex]} ${currentYear} (Current)` },
+      { key: previousMonthKey, label: `${MONTH_SHORT[prevMonthIndex]} ${prevYear} (Previous)` },
+    ],
+    [currentMonthKey, previousMonthKey, currentMonthIndex, currentYear, prevMonthIndex, prevYear],
+  );
+
+  const [selectedYear, setSelectedYear] = useState<number>(currentYear);
+  const [selectedMonthKey, setSelectedMonthKey] = useState<string>(currentMonthKey);
+
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [detailId, setDetailId] = useState<string | null>(null);
+
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadType, setUploadType] = useState<UploadType | "">("");
+  const [uploadMonthKey, setUploadMonthKey] = useState<string>(currentMonthKey);
+  const [overwriteConfirmOpen, setOverwriteConfirmOpen] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const detail = uploads.find((item) => item.id === detailId) ?? null;
+
+  // BDA & CSO / SE / CSE roll-ups calculated from direct reports (reportsTo)
+  const bdaCsoRollups = useMemo(() => {
+    const managers = users.filter((u) => u.role === "BDA" || u.role === "CSO / SE / CSE");
+    return managers.map((mgr) => {
+      const rollup = getUserRollup(mgr, users, "2026-12");
+      return {
+        id: mgr.id,
+        name: mgr.name,
+        empCode: mgr.empCode,
+        role: mgr.role,
+        region: mgr.region,
+        rssmCount: rollup.subordinateCount,
+        target: rollup.target,
+        placed: rollup.placements,
+      };
+    });
+  }, [users]);
+
+  const filtered = uploads.filter(
+    (item) =>
+      (statusFilter === "all" || item.status === statusFilter) &&
+      (typeFilter === "all" || item.type === typeFilter),
+  );
+
+  const totalUploads = uploads.length;
+  const completedUploads = uploads.filter((item) => item.status === "Completed").length;
+  const completedWithErrorsUploads = uploads.filter(
+    (item) => item.status === "Completed with errors",
+  ).length;
+  const failedUploads = uploads.filter((item) => item.status === "Failed").length;
+  const totalAttemptedRecords = uploads.reduce((sum, item) => sum + item.records, 0);
+  const totalSuccessfulRecords = uploads.reduce((sum, item) => sum + item.successfulRecords, 0);
+  const totalFailedRecords = uploads.reduce((sum, item) => sum + item.errors, 0);
+
+  const resetDialog = () => {
+    setUploadType("");
+    setUploadMonthKey(selectedMonthKey === previousMonthKey ? previousMonthKey : currentMonthKey);
+    setSelectedFile(null);
+    setFileError(null);
+    setIsDragging(false);
+    setIsUploading(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
+  const handleOpenUpload = (presetType?: UploadType, presetMonthKey?: string) => {
+    resetDialog();
+    if (presetType) setUploadType(presetType);
+    if (presetMonthKey) setUploadMonthKey(presetMonthKey);
+    setUploadOpen(true);
+  };
+
+  const handleDialogOpenChange = (open: boolean) => {
+    if (isUploading) return;
+    setUploadOpen(open);
+    if (!open) resetDialog();
+  };
+
+  const handleSelectFile = (file: File | null) => {
+    if (!file) return;
+    const error = validateUploadFile(file);
+    if (error) {
+      setSelectedFile(null);
+      setFileError(error);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      toast.error(error);
+      return;
+    }
+    setFileError(null);
+    setSelectedFile(file);
+  };
+
+  const handleInputChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0] ?? null;
+    handleSelectFile(file);
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!isUploading) setIsDragging(true);
+  };
+
+  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragging(false);
+    if (isUploading) return;
+    const file = event.dataTransfer.files?.[0] ?? null;
+    handleSelectFile(file);
+  };
+
+  const executeSimulatedUpload = () => {
+    if (!uploadType || !selectedFile) return;
+    setIsUploading(true);
+    const fileToProcess = selectedFile;
+    const chosenType = uploadType;
+    const targetMonthKey = uploadMonthKey;
+
+    window.setTimeout(() => {
+      const lowerName = fileToProcess.name.toLowerCase();
+      const baseRecords =
+        chosenType === "Participants" ? 4812 : chosenType === "Monthly Targets" ? 3240 : 3240;
+
+      const simulatedFailed = lowerName.includes("fail");
+      const simulatedPartial =
+        !simulatedFailed && (lowerName.includes("error") || lowerName.includes("warn"));
+
+      const errors = simulatedFailed ? baseRecords : simulatedPartial ? 4 : 0;
+      const successfulRecords = simulatedFailed ? 0 : baseRecords - errors;
+      const status: UploadStatus = simulatedFailed
+        ? "Failed"
+        : simulatedPartial
+          ? "Completed with errors"
+          : "Completed";
+
+      const newRecord: UploadRecord = {
+        id: `up-${Date.now()}`,
+        file: fileToProcess.name,
+        type: chosenType,
+        monthKey: targetMonthKey,
+        uploadedBy: settings.adminName,
+        date: formatNowLabel(),
+        fileSize: formatFileSize(fileToProcess.size),
+        records: baseRecords,
+        successfulRecords,
+        users: simulatedFailed ? 0 : successfulRecords,
+        errors,
+        status,
+        validationErrors: simulatedFailed
+          ? sampleUploadErrors
+          : simulatedPartial
+            ? sampleUploadErrors.slice(0, 4)
+            : [],
+      };
+
+      setUploads((prev) => [newRecord, ...prev]);
+
+      if (
+        status !== "Failed" &&
+        (chosenType === "Monthly Targets" || chosenType === "Monthly Achievements")
+      ) {
+        setMonthlyData((prev) => {
+          const existing = prev[targetMonthKey] ?? {
+            monthKey: targetMonthKey,
+            target: 7200,
+            placements: 0,
+            lastUpdated: null,
+          };
+          return {
+            ...prev,
+            [targetMonthKey]: {
+              ...existing,
+              lastUpdated: formatNowLabel(),
+            },
+          };
+        });
+      }
+
+      setIsUploading(false);
+      setUploadOpen(false);
+      resetDialog();
+
+      if (status === "Failed") {
+        toast.error(`${fileToProcess.name} failed validation. Open Details to review errors.`);
+      } else if (status === "Completed with errors") {
+        toast.warning(`${fileToProcess.name} imported with ${errors} validation errors.`);
+      } else {
+        toast.success(
+          `${fileToProcess.name} uploaded (${formatNumber(successfulRecords)} records processed).`,
+        );
+      }
+    }, 900);
+  };
+
+  const handleSimulateUpload = () => {
+    if (!uploadType) {
+      setFileError("Please select an upload type before uploading.");
+      toast.error("Please select an upload type.");
+      return;
+    }
+    if (!selectedFile) {
+      setFileError("Please choose a CSV or Excel file to upload.");
+      return;
+    }
+    const validationError = validateUploadFile(selectedFile);
+    if (validationError) {
+      setFileError(validationError);
+      toast.error(validationError);
+      return;
+    }
+
+    const hasExistingData = uploads.some(
+      (u) => u.monthKey === uploadMonthKey && u.type === uploadType && u.status !== "Failed",
+    );
+    if (hasExistingData) {
+      setOverwriteConfirmOpen(true);
+      return;
+    }
+
+    executeSimulatedUpload();
+  };
+
+  const handleDownloadErrors = (record: UploadRecord) => {
+    if (record.validationErrors.length === 0) {
+      toast.info(`No validation errors found for ${record.file}.`);
+      return;
+    }
+    const baseName = record.file.replace(/\.[^.]+$/, "");
+    downloadCsv(
+      `${baseName}-error-report`,
+      ["Row Number", "Field", "Error Description", "Suggested Correction"],
+      record.validationErrors.map((err) => [err.row, err.field, err.description, err.suggestion]),
+    );
+    toast.success(`Error report downloaded for ${record.file}`);
+  };
+
+  const columns: Column<UploadRecord>[] = [
+    {
+      key: "file",
+      header: "File Name",
+      sortValue: (u) => u.file,
+      className: "min-w-[220px]",
+      cell: (u) => (
+        <div className="flex items-center gap-2.5">
+          <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+            <FileSpreadsheet className="size-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate font-semibold">{u.file}</p>
+            <p className="text-xs text-muted-foreground">{u.fileSize}</p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "type",
+      header: "Upload Type",
+      sortValue: (u) => u.type,
+      className: "whitespace-nowrap",
+      cell: (u) => <span className="font-medium">{u.type}</span>,
+    },
+    {
+      key: "uploadedBy",
+      header: "Uploaded By",
+      sortValue: (u) => u.uploadedBy,
+      className: "whitespace-nowrap",
+      cell: (u) => u.uploadedBy,
+    },
+    {
+      key: "date",
+      header: "Upload Date",
+      sortValue: (u) => u.date,
+      className: "whitespace-nowrap",
+      cell: (u) => <span className="whitespace-nowrap text-muted-foreground">{u.date}</span>,
+    },
+    {
+      key: "records",
+      header: "Total Records",
+      align: "right",
+      sortValue: (u) => u.records,
+      className: "whitespace-nowrap",
+      cell: (u) => formatNumber(u.records),
+    },
+    {
+      key: "successfulRecords",
+      header: "Successful Records",
+      align: "right",
+      sortValue: (u) => u.successfulRecords,
+      className: "whitespace-nowrap",
+      cell: (u) => (
+        <span className="font-medium text-success">{formatNumber(u.successfulRecords)}</span>
+      ),
+    },
+    {
+      key: "errors",
+      header: "Failed Records",
+      align: "right",
+      sortValue: (u) => u.errors,
+      className: "whitespace-nowrap",
+      cell: (u) => (
+        <span className={cn(u.errors > 0 ? "font-semibold text-primary" : "text-muted-foreground")}>
+          {formatNumber(u.errors)}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      sortValue: (u) => u.status,
+      className: "whitespace-nowrap",
+      cell: (u) => <StatusBadge tone={statusTone[u.status]}>{u.status}</StatusBadge>,
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      align: "right",
+      className: "whitespace-nowrap",
+      cell: (u) => (
+        <div onClick={(event) => event.stopPropagation()}>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-8"
+                aria-label={`Actions for ${u.file}`}
+              >
+                <MoreHorizontal aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setDetailId(u.id)}>
+                <Eye aria-hidden="true" />
+                View Details
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => handleDownloadErrors(u)}>
+                <Download aria-hidden="true" />
+                Download Error Report
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <>
+      <PageHeader title={title} description={description}>
+        <Button onClick={() => handleOpenUpload()} className="w-full sm:w-auto">
+          <Upload aria-hidden="true" />
+          Upload New File
+        </Button>
+      </PageHeader>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <KpiCard
+          icon={CloudUpload}
+          tone="neutral"
+          label="Total Uploads"
+          value={formatNumber(totalUploads)}
+          hint={uploads[0] ? `Latest: ${uploads[0].date}` : "No uploads yet"}
+        />
+        <KpiCard
+          icon={CheckCircle2}
+          tone="success"
+          label="Completed"
+          value={formatNumber(completedUploads)}
+          hint={`${percent(completedUploads, totalUploads)}% with no validation errors`}
+        />
+        <KpiCard
+          icon={AlertTriangle}
+          tone="warning"
+          label="Completed with Errors"
+          value={formatNumber(completedWithErrorsUploads)}
+          hint="Completed with record-level errors"
+        />
+        <KpiCard
+          icon={XCircle}
+          tone="danger"
+          label="Failed"
+          value={formatNumber(failedUploads)}
+          hint={failedUploads > 0 ? "Upload jobs could not complete" : "All upload jobs completed"}
+        />
+        <KpiCard
+          icon={Database}
+          tone="info"
+          label="Total Records Processed"
+          value={formatNumber(totalAttemptedRecords)}
+          hint={`Attempted total: ${formatNumber(totalSuccessfulRecords)} successful · ${formatNumber(totalFailedRecords)} failed`}
+        />
+      </div>
+
+      {/* Calendar-Based Year View */}
+      <SectionCard
+        className="mt-6"
+        title="Monthly Upload Calendar"
+        description="Only the current and immediately previous calendar months allow uploads and overwrites. Older and future months are locked."
+        action={
+          <Select value={String(selectedYear)} onValueChange={(v) => setSelectedYear(Number(v))}>
+            <SelectTrigger className="w-[110px]" aria-label="Select year">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[currentYear - 1, currentYear, currentYear + 1].map((yr) => (
+                <SelectItem key={yr} value={String(yr)}>
+                  {yr}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        }
+      >
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {MONTH_SHORT.map((mName, idx) => {
+            const key = toMonthKey(selectedYear, idx);
+            const { access, opensOn } = getMonthAccess(selectedYear, idx, now);
+            const eligible = access === "current" || access === "previous";
+            const monthUploads = uploads.filter((u) => u.monthKey === key);
+            const isSelected = selectedMonthKey === key;
+
+            return (
+              <button
+                key={key}
+                type="button"
+                disabled={!eligible}
+                onClick={() => setSelectedMonthKey(key)}
+                className={cn(
+                  "flex flex-col justify-between rounded-xl border p-3 text-left transition-colors",
+                  eligible
+                    ? "cursor-pointer hover:border-primary/50 hover:bg-accent/40"
+                    : "cursor-not-allowed bg-muted/40 opacity-75",
+                  isSelected && eligible && "border-primary ring-1 ring-primary/30",
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-sm font-bold">
+                    <Calendar className="size-3.5 text-primary" aria-hidden="true" />
+                    {mName} {selectedYear}
+                  </span>
+                  {access === "current" ? (
+                    <StatusBadge tone="success" dot={false}>
+                      Current
+                    </StatusBadge>
+                  ) : access === "previous" ? (
+                    <StatusBadge tone="info" dot={false}>
+                      Previous
+                    </StatusBadge>
+                  ) : (
+                    <Lock className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  )}
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {access === "future"
+                    ? opensOn
+                    : access === "older"
+                      ? "Locked"
+                      : monthUploads.length > 0
+                        ? `${monthUploads.length} upload(s) recorded`
+                        : "Eligible · No uploads yet"}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/20 p-4">
+          <div className="text-xs">
+            <p className="font-semibold text-foreground">
+              Selected Month: {selectedMonthKey} ·{" "}
+              {monthlyData[selectedMonthKey]?.lastUpdated
+                ? `Last updated ${monthlyData[selectedMonthKey]?.lastUpdated}`
+                : "Ready for upload"}
+            </p>
+            <p className="mt-0.5 text-muted-foreground">
+              Available types: Participants, Monthly Targets (RSSM), Monthly Achievements (RSSM).
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {UPLOAD_TYPES.map((t) => (
+              <Button
+                key={t}
+                size="sm"
+                variant="outline"
+                onClick={() => handleOpenUpload(t, selectedMonthKey)}
+              >
+                <Upload aria-hidden="true" />
+                {t}
+              </Button>
+            ))}
+          </div>
+        </div>
+      </SectionCard>
+
+      {/* BDA & CSO Calculated Roll-ups */}
+      <SectionCard
+        className="mt-6"
+        title="BDA & CSO Calculated Roll-ups (From RSSM Teams)"
+        description="BDA and CSO targets and achievements are never uploaded directly; they roll up automatically from their reporting RSSM teams."
+      >
+        <div className="overflow-x-auto rounded-lg border">
+          <table className="w-full min-w-[540px] text-sm">
+            <thead>
+              <tr className="border-b bg-muted/60">
+                <th
+                  scope="col"
+                  className="h-9 px-3 text-left text-xs font-semibold text-muted-foreground"
+                >
+                  Manager
+                </th>
+                <th
+                  scope="col"
+                  className="h-9 px-3 text-left text-xs font-semibold text-muted-foreground"
+                >
+                  Role
+                </th>
+                <th
+                  scope="col"
+                  className="h-9 px-3 text-left text-xs font-semibold text-muted-foreground"
+                >
+                  Region
+                </th>
+                <th
+                  scope="col"
+                  className="h-9 px-3 text-right text-xs font-semibold text-muted-foreground"
+                >
+                  RSSMs
+                </th>
+                <th
+                  scope="col"
+                  className="h-9 px-3 text-right text-xs font-semibold text-muted-foreground"
+                >
+                  Rolled-up Target
+                </th>
+                <th
+                  scope="col"
+                  className="h-9 px-3 text-right text-xs font-semibold text-muted-foreground"
+                >
+                  Rolled-up Placements
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {bdaCsoRollups.slice(0, 8).map((row) => (
+                <tr key={row.id} className="border-b last:border-b-0">
+                  <td className="px-3 py-2.5 font-semibold">
+                    {row.name}{" "}
+                    <span className="font-mono text-xs font-normal text-muted-foreground">
+                      ({row.empCode})
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <StatusBadge tone="neutral" dot={false}>
+                      {row.role}
+                    </StatusBadge>
+                  </td>
+                  <td className="px-3 py-2.5">{row.region}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">
+                    {formatNumber(row.rssmCount)}
+                  </td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">
+                    {formatNumber(row.target)}
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
+                    {formatNumber(row.placed)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        className="mt-6 [&_.overflow-x-auto]:pb-1 [&_.overflow-x-auto]:[scrollbar-width:thin]"
+        title="Upload history"
+        description="Click any upload row or use Actions to inspect validation results and download error reports."
+      >
+        <DataTable
+          data={filtered}
+          columns={columns}
+          rowKey={(u) => u.id}
+          searchText={(u) => u.file}
+          searchPlaceholder="Search by file name"
+          onRowClick={(u) => setDetailId(u.id)}
+          exportName="scoop-club-upload-history"
+          emptyMessage="No uploads match the selected filters."
+          toolbar={
+            <>
+              <FilterSelect
+                label="Upload Type"
+                value={typeFilter}
+                onChange={setTypeFilter}
+                options={[
+                  { value: "all", label: "All types" },
+                  ...UPLOAD_TYPES.map((t) => ({ value: t, label: t })),
+                ]}
+                className="w-full sm:w-[180px]"
+              />
+              <FilterSelect
+                label="Status"
+                value={statusFilter}
+                onChange={setStatusFilter}
+                options={[
+                  { value: "all", label: "All statuses" },
+                  { value: "Completed", label: "Completed" },
+                  { value: "Completed with errors", label: "Completed with errors" },
+                  { value: "Failed", label: "Failed" },
+                ]}
+                className="w-full sm:w-[195px]"
+              />
+            </>
+          }
+        />
+      </SectionCard>
+
+      <Dialog open={uploadOpen} onOpenChange={handleDialogOpenChange}>
+        <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Upload New File</DialogTitle>
+            <DialogDescription>
+              Demo mode: simulated frontend upload only — no real company records are updated.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="upload-month">Target Month</Label>
+                <Select
+                  value={uploadMonthKey}
+                  onValueChange={setUploadMonthKey}
+                  disabled={isUploading}
+                >
+                  <SelectTrigger id="upload-month">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {eligibleMonths.map((m) => (
+                      <SelectItem key={m.key} value={m.key}>
+                        {m.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="upload-type">Upload Type</Label>
+                <Select
+                  value={uploadType}
+                  onValueChange={(value) => setUploadType(value as UploadType)}
+                  disabled={isUploading}
+                >
+                  <SelectTrigger id="upload-type">
+                    <SelectValue placeholder="Select upload type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {UPLOAD_TYPES.map((type) => (
+                      <SelectItem key={type} value={type}>
+                        {type}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {uploadType ? (
+              <div className="rounded-lg border bg-muted/30 px-3 py-2 text-xs">
+                <span className="font-semibold text-foreground">Required fields: </span>
+                <span className="text-muted-foreground">
+                  {UPLOAD_TYPE_FIELDS[uploadType].join(", ")}
+                </span>
+              </div>
+            ) : null}
+
+            <div className="space-y-2">
+              <Label>Data File (.csv, .xlsx, .xls)</Label>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv,.xlsx,.xls"
+                onChange={handleInputChange}
+                className="sr-only"
+                aria-label="Choose data file"
+              />
+              <div
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                className={cn(
+                  "flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-7 text-center transition-colors",
+                  isDragging ? "border-primary bg-primary-soft/50" : "border-border bg-muted/30",
+                  fileError && "border-primary/70",
+                )}
+              >
+                {selectedFile ? (
+                  <div className="flex w-full items-center justify-between gap-3 text-left">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
+                        <FileSpreadsheet className="size-5" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{selectedFile.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {formatFileSize(selectedFile.size)}
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 shrink-0"
+                      disabled={isUploading}
+                      onClick={() => {
+                        setSelectedFile(null);
+                        setFileError(null);
+                        if (fileInputRef.current) fileInputRef.current.value = "";
+                      }}
+                      aria-label="Remove selected file"
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    <span className="inline-flex size-10 items-center justify-center rounded-full bg-primary-soft text-primary">
+                      <CloudUpload className="size-5" aria-hidden="true" />
+                    </span>
+                    <p className="mt-3 text-sm font-semibold">Drag and drop your file here</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Supports .csv, .xlsx, and .xls up to 25 MB
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="mt-4"
+                      disabled={isUploading}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      Browse Files
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {fileError ? (
+              <div
+                className="flex items-start gap-2 rounded-lg bg-primary-soft p-3 text-xs font-medium text-primary"
+                role="alert"
+              >
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>{fileError}</span>
+              </div>
+            ) : null}
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isUploading}
+              onClick={() => handleDialogOpenChange(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={!uploadType || !selectedFile || isUploading}
+              onClick={handleSimulateUpload}
+            >
+              {isUploading ? (
+                <>
+                  <Loader2 className="animate-spin" aria-hidden="true" />
+                  Uploading...
+                </>
+              ) : (
+                <>
+                  <Upload aria-hidden="true" />
+                  Upload
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Overwrite Confirmation Dialog */}
+      <AlertDialog open={overwriteConfirmOpen} onOpenChange={setOverwriteConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Overwrite existing monthly data?</AlertDialogTitle>
+            <AlertDialogDescription>
+              An upload for <strong>{uploadType}</strong> already exists for{" "}
+              <strong>{uploadMonthKey}</strong>. Confirming will overwrite the existing monthly data
+              in demo state.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setOverwriteConfirmOpen(false);
+                executeSimulatedUpload();
+              }}
+            >
+              Confirm Overwrite
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <Dialog
+        open={Boolean(detail)}
+        onOpenChange={(open) => (open ? undefined : setDetailId(null))}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          {detail ? (
+            <>
+              <DialogHeader>
+                <div className="flex flex-wrap items-center gap-2 pr-6">
+                  <DialogTitle className="truncate">{detail.file}</DialogTitle>
+                  <StatusBadge tone={statusTone[detail.status]}>{detail.status}</StatusBadge>
+                </div>
+                <DialogDescription>
+                  {detail.type} · {detail.fileSize} · Uploaded by {detail.uploadedBy} on{" "}
+                  {detail.date}
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="mt-4">
+                <h3 className="text-sm font-semibold">Upload summary</h3>
+                <dl className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="rounded-lg border p-3">
+                    <dt className="text-xs text-muted-foreground">Total records</dt>
+                    <dd className="mt-1 text-lg font-bold tabular-nums">
+                      {formatNumber(detail.records)}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg border p-3">
+                    <dt className="text-xs text-muted-foreground">Successful records</dt>
+                    <dd className="mt-1 text-lg font-bold text-success tabular-nums">
+                      {formatNumber(detail.successfulRecords)}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg border p-3">
+                    <dt className="text-xs text-muted-foreground">Failed records</dt>
+                    <dd
+                      className={cn(
+                        "mt-1 text-lg font-bold tabular-nums",
+                        detail.errors > 0 && "text-primary",
+                      )}
+                    >
+                      {formatNumber(detail.errors)}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+
+              <div className="mt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold">Validation errors</h3>
+                    <p className="text-xs text-muted-foreground">
+                      {detail.validationErrors.length > 0
+                        ? `Showing ${detail.validationErrors.length} sample validation issues from this import.`
+                        : "All records passed schema and programme validation."}
+                    </p>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => handleDownloadErrors(detail)}>
+                    <Download aria-hidden="true" />
+                    Download Error Report
+                  </Button>
+                </div>
+
+                {detail.validationErrors.length > 0 ? (
+                  <div className="mt-3 overflow-x-auto rounded-lg border">
+                    <table className="w-full min-w-[520px] text-sm">
+                      <thead>
+                        <tr className="border-b bg-muted/60">
+                          <th
+                            scope="col"
+                            className="h-9 px-3 text-left text-xs font-semibold text-muted-foreground"
+                          >
+                            Row Number
+                          </th>
+                          <th
+                            scope="col"
+                            className="h-9 px-3 text-left text-xs font-semibold text-muted-foreground"
+                          >
+                            Field
+                          </th>
+                          <th
+                            scope="col"
+                            className="h-9 px-3 text-left text-xs font-semibold text-muted-foreground"
+                          >
+                            Error Description
+                          </th>
+                          <th
+                            scope="col"
+                            className="h-9 px-3 text-left text-xs font-semibold text-muted-foreground"
+                          >
+                            Suggested Correction
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {detail.validationErrors.map((err, index) => (
+                          <tr
+                            key={`${err.row}-${err.field}-${index}`}
+                            className="border-b last:border-b-0"
+                          >
+                            <td className="px-3 py-2.5 font-semibold tabular-nums">#{err.row}</td>
+                            <td className="px-3 py-2.5 whitespace-nowrap font-medium">
+                              {err.field}
+                            </td>
+                            <td className="px-3 py-2.5 text-primary">{err.description}</td>
+                            <td className="px-3 py-2.5 text-xs text-muted-foreground">
+                              {err.suggestion}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="mt-3 flex items-center gap-3 rounded-lg bg-success-soft p-4 text-sm text-success">
+                    <CheckCircle2 className="size-5 shrink-0" aria-hidden="true" />
+                    <span className="font-medium">No validation errors found for this upload.</span>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

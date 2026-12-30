@@ -1,24 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { SectionPending } from "@/components/section-pending";
+import { BroadcastsPage } from "@/ho/pages/broadcasts-page";
 
 const title = "Broadcasts";
-const description = "Announcements and notifications for the field team.";
+const subtitle = "Manage employee communications, Game Day alerts, and campaign announcements.";
 
 export const Route = createFileRoute("/broadcasts")({
   head: () => ({
     meta: [
       { title: `${title} · SCOOP CLUB HO Admin` },
-      { name: "description", content: description },
+      { name: "description", content: subtitle },
       { property: "og:title", content: `${title} · SCOOP CLUB HO Admin` },
-      { property: "og:description", content: description },
+      { property: "og:description", content: subtitle },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: Page,
+  component: BroadcastsPage,
 });
-
-function Page() {
-  return <SectionPending title={title} description={description} />;
-}
