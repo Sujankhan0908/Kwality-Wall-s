@@ -114,7 +114,8 @@ function formatMonthKey(monthKey: string): string {
 }
 
 export function SettingsPage() {
-  const { settings, setSettings, regions, seasons, setSeasons, monthlyData } = useStore();
+  const { settings, setSettings, regions, seasons, setSeasons, monthlyData, resetDemoData } =
+    useStore();
 
   const [draft, setDraft] = useState<Settings>(() => structuredClone(settings));
   const [seasonPlanInput, setSeasonPlanInput] = useState<string>(() => String(settings.seasonPlan));
@@ -222,17 +223,13 @@ export function SettingsPage() {
   };
 
   const handleConfirmReset = () => {
-    const fresh = appendAudit(
-      structuredClone(initialSettings),
-      "System",
-      "Reset demo settings to defaults",
-    );
+    resetDemoData();
+    const fresh = structuredClone(initialSettings);
     setDraft(fresh);
     setSeasonPlanInput(String(fresh.seasonPlan));
     setScoopRateInput(String(fresh.scoopsPerRupee));
-    setSettings(fresh);
     setResetConfirmOpen(false);
-    toast.success("Demo settings reset to defaults.");
+    toast.success("Demo data cleared and restored to initial seed.");
   };
 
   const toggleNewSeasonMonth = (monthKey: string) => {
@@ -327,7 +324,7 @@ export function SettingsPage() {
           className="w-full sm:w-auto"
         >
           <RotateCcw aria-hidden="true" />
-          Reset Demo Settings
+          Reset demo data
         </Button>
       </PageHeader>
 
@@ -1174,15 +1171,15 @@ export function SettingsPage() {
       <AlertDialog open={resetConfirmOpen} onOpenChange={setResetConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Reset demo settings?</AlertDialogTitle>
+            <AlertDialogTitle>Reset demo data?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will restore all Settings tabs (general, season, refresh schedule, notifications,
-              thresholds, profile, and permissions) back to their initial demo defaults.
+              This will clear saved browser changes (uploads, users, targets, achievements, ledger,
+              and settings) and restore the original demo seed data.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleConfirmReset}>Reset Settings</AlertDialogAction>
+            <AlertDialogAction onClick={handleConfirmReset}>Reset demo data</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -106,7 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(
     async (username: string, password: string): Promise<SignInResult> => {
-      const normalized = username.trim();
+      const normalized = username.trim().toUpperCase();
 
       if (normalized === "HO" && password === "123456") {
         const user: AuthUser = {

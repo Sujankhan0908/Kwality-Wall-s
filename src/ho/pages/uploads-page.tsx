@@ -61,14 +61,19 @@ import { downloadCsv } from "@/lib/export";
 import { formatNumber, percent } from "@/lib/format";
 import { getUserRollup } from "@/lib/metrics";
 import {
-  sampleUploadErrors,
-  UPLOAD_TYPE_FIELDS,
   UPLOAD_TYPES,
   type UploadRecord,
   type UploadStatus,
   type UploadType,
 } from "@/lib/mock-data";
 import { useStore } from "@/lib/store";
+import {
+  applyParsedUpload,
+  downloadUploadTemplate,
+  parseUploadBuffer,
+  UPLOAD_TEMPLATE_HEADERS,
+  type UploadParseResult,
+} from "@/lib/upload-parser";
 import { cn } from "@/lib/utils";
 
 const title = "Data Uploads";
@@ -161,7 +166,17 @@ function getMonthAccess(
 }
 
 export function UploadsPage() {
-  const { uploads, setUploads, monthlyData, setMonthlyData, users, settings } = useStore();
+  const {
+    uploads,
+    setUploads,
+    monthlyData,
+    setMonthlyData,
+    users,
+    setUsers,
+    ledger,
+    setLedger,
+    settings,
+  } = useStore();
 
   const now = useMemo(() => new Date(), []);
   const currentYear = now.getFullYear();
@@ -191,6 +206,7 @@ export function UploadsPage() {
   const [uploadMonthKey, setUploadMonthKey] = useState<string>(currentMonthKey);
   const [overwriteConfirmOpen, setOverwriteConfirmOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [parseResult, setParseResult] = useState<UploadParseResult | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -237,6 +253,7 @@ export function UploadsPage() {
     setUploadType("");
     setUploadMonthKey(selectedMonthKey === previousMonthKey ? previousMonthKey : currentMonthKey);
     setSelectedFile(null);
+    setParseResult(null);
     setFileError(null);
     setIsDragging(false);
     setIsUploading(false);
@@ -258,11 +275,32 @@ export function UploadsPage() {
     if (!open) resetDialog();
   };
 
+  const runParsePreview = async (file: File, chosenType: UploadType | "") => {
+    if (!chosenType) {
+      setParseResult(null);
+      return;
+    }
+    try {
+      const buffer = await file.arrayBuffer();
+      const parsed = parseUploadBuffer(buffer, chosenType, users, now);
+      setParseResult(parsed);
+      if (parsed.missingColumns.length > 0) {
+        setFileError(`Missing required columns: ${parsed.missingColumns.join(", ")}`);
+      } else {
+        setFileError(null);
+      }
+    } catch {
+      setParseResult(null);
+      setFileError("Could not read this file. Please ensure it is a valid .xlsx, .xls, or .csv.");
+    }
+  };
+
   const handleSelectFile = (file: File | null) => {
     if (!file) return;
     const error = validateUploadFile(file);
     if (error) {
       setSelectedFile(null);
+      setParseResult(null);
       setFileError(error);
       if (fileInputRef.current) fileInputRef.current.value = "";
       toast.error(error);
@@ -270,6 +308,7 @@ export function UploadsPage() {
     }
     setFileError(null);
     setSelectedFile(file);
+    void runParsePreview(file, uploadType);
   };
 
   const handleInputChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -298,87 +337,45 @@ export function UploadsPage() {
     handleSelectFile(file);
   };
 
-  const executeSimulatedUpload = () => {
-    if (!uploadType || !selectedFile) return;
+  const executeRealImport = () => {
+    if (!uploadType || !selectedFile || !parseResult) return;
     setIsUploading(true);
-    const fileToProcess = selectedFile;
-    const chosenType = uploadType;
-    const targetMonthKey = uploadMonthKey;
-
-    window.setTimeout(() => {
-      const lowerName = fileToProcess.name.toLowerCase();
-      const baseRecords =
-        chosenType === "Participants" ? 4812 : chosenType === "Monthly Targets" ? 3240 : 3240;
-
-      const simulatedFailed = lowerName.includes("fail");
-      const simulatedPartial =
-        !simulatedFailed && (lowerName.includes("error") || lowerName.includes("warn"));
-
-      const errors = simulatedFailed ? baseRecords : simulatedPartial ? 4 : 0;
-      const successfulRecords = simulatedFailed ? 0 : baseRecords - errors;
-      const status: UploadStatus = simulatedFailed
-        ? "Failed"
-        : simulatedPartial
-          ? "Completed with errors"
-          : "Completed";
-
-      const newRecord: UploadRecord = {
-        id: `up-${Date.now()}`,
-        file: fileToProcess.name,
-        type: chosenType,
-        monthKey: targetMonthKey,
+    try {
+      const { nextUsers, nextLedger, nextMonthlyData, uploadRecord } = applyParsedUpload({
+        parseResult,
+        fileName: selectedFile.name,
+        fileSizeLabel: formatFileSize(selectedFile.size),
         uploadedBy: settings.adminName,
-        date: formatNowLabel(),
-        fileSize: formatFileSize(fileToProcess.size),
-        records: baseRecords,
-        successfulRecords,
-        users: simulatedFailed ? 0 : successfulRecords,
-        errors,
-        status,
-        validationErrors: simulatedFailed
-          ? sampleUploadErrors
-          : simulatedPartial
-            ? sampleUploadErrors.slice(0, 4)
-            : [],
-      };
+        dateLabel: formatNowLabel(),
+        users,
+        ledger,
+        monthlyData,
+      });
 
-      setUploads((prev) => [newRecord, ...prev]);
-
-      if (
-        status !== "Failed" &&
-        (chosenType === "Monthly Targets" || chosenType === "Monthly Achievements")
-      ) {
-        setMonthlyData((prev) => {
-          const existing = prev[targetMonthKey] ?? {
-            monthKey: targetMonthKey,
-            target: 7200,
-            placements: 0,
-            lastUpdated: null,
-          };
-          return {
-            ...prev,
-            [targetMonthKey]: {
-              ...existing,
-              lastUpdated: formatNowLabel(),
-            },
-          };
-        });
-      }
+      setUsers(nextUsers);
+      setLedger(nextLedger);
+      setMonthlyData(nextMonthlyData);
+      setUploads((prev) => [uploadRecord, ...prev]);
 
       setIsUploading(false);
       setUploadOpen(false);
       resetDialog();
 
-      if (status === "Failed") {
-        toast.error(`${fileToProcess.name} failed validation. Open Details to review errors.`);
-      } else if (status === "Completed with errors") {
-        toast.warning(`${fileToProcess.name} imported with ${errors} validation errors.`);
+      if (uploadRecord.status === "Failed") {
+        toast.error(`${uploadRecord.file} failed validation. Open Details to review errors.`);
+      } else if (uploadRecord.status === "Completed with errors") {
+        toast.warning(
+          `${uploadRecord.file} imported ${formatNumber(uploadRecord.successfulRecords)} valid rows with ${uploadRecord.errors} errors.`,
+        );
       } else {
         toast.success(
-          `${fileToProcess.name} uploaded (${formatNumber(successfulRecords)} records processed).`,
+          `${uploadRecord.file} imported (${formatNumber(uploadRecord.successfulRecords)} rows updated).`,
         );
       }
-    }, 900);
+    } catch {
+      setIsUploading(false);
+      toast.error("Failed to import rows. Please check the file and try again.");
+    }
   };
 
   const handleSimulateUpload = () => {
@@ -387,26 +384,38 @@ export function UploadsPage() {
       toast.error("Please select an upload type.");
       return;
     }
-    if (!selectedFile) {
+    if (!selectedFile || !parseResult) {
       setFileError("Please choose a CSV or Excel file to upload.");
       return;
     }
-    const validationError = validateUploadFile(selectedFile);
-    if (validationError) {
-      setFileError(validationError);
-      toast.error(validationError);
+    if (parseResult.validRows.length === 0) {
+      setFileError("No valid rows to import. Download the error report to fix issues.");
+      toast.error("No valid rows to import.");
       return;
     }
 
+    const monthsToCheck =
+      parseResult.targetMonthKeys.length > 0 ? parseResult.targetMonthKeys : [uploadMonthKey];
     const hasExistingData = uploads.some(
-      (u) => u.monthKey === uploadMonthKey && u.type === uploadType && u.status !== "Failed",
+      (u) => monthsToCheck.includes(u.monthKey) && u.type === uploadType && u.status !== "Failed",
     );
     if (hasExistingData) {
       setOverwriteConfirmOpen(true);
       return;
     }
 
-    executeSimulatedUpload();
+    executeRealImport();
+  };
+
+  const handleDownloadPreviewErrors = () => {
+    if (!parseResult || parseResult.errors.length === 0 || !selectedFile) return;
+    const baseName = selectedFile.name.replace(/\.[^.]+$/, "");
+    downloadCsv(
+      `${baseName}-error-report`,
+      ["Row Number", "Field", "Error Description", "Suggested Correction"],
+      parseResult.errors.map((err) => [err.row, err.field, err.description, err.suggestion]),
+    );
+    toast.success(`Error report downloaded for ${selectedFile.name}`);
   };
 
   const handleDownloadErrors = (record: UploadRecord) => {
@@ -805,11 +814,12 @@ export function UploadsPage() {
       </SectionCard>
 
       <Dialog open={uploadOpen} onOpenChange={handleDialogOpenChange}>
-        <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Upload New File</DialogTitle>
             <DialogDescription>
-              Demo mode: simulated frontend upload only — no real company records are updated.
+              Parse and validate .xlsx, .xls, or .csv files in the browser before importing valid
+              rows into the store.
             </DialogDescription>
           </DialogHeader>
 
@@ -838,7 +848,13 @@ export function UploadsPage() {
                 <Label htmlFor="upload-type">Upload Type</Label>
                 <Select
                   value={uploadType}
-                  onValueChange={(value) => setUploadType(value as UploadType)}
+                  onValueChange={(value) => {
+                    const nextType = value as UploadType;
+                    setUploadType(nextType);
+                    if (selectedFile) {
+                      void runParsePreview(selectedFile, nextType);
+                    }
+                  }}
                   disabled={isUploading}
                 >
                   <SelectTrigger id="upload-type">
@@ -856,13 +872,46 @@ export function UploadsPage() {
             </div>
 
             {uploadType ? (
-              <div className="rounded-lg border bg-muted/30 px-3 py-2 text-xs">
-                <span className="font-semibold text-foreground">Required fields: </span>
-                <span className="text-muted-foreground">
-                  {UPLOAD_TYPE_FIELDS[uploadType].join(", ")}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs">
+                <div>
+                  <span className="font-semibold text-foreground">Required columns: </span>
+                  <span className="text-muted-foreground">
+                    {UPLOAD_TEMPLATE_HEADERS[uploadType].join(", ")}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    downloadUploadTemplate(uploadType, users);
+                    toast.success(`${uploadType} template downloaded.`);
+                  }}
+                >
+                  <Download aria-hidden="true" />
+                  Download template
+                </Button>
               </div>
-            ) : null}
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-xs">
+                <span className="font-medium text-muted-foreground">Download template:</span>
+                {UPLOAD_TYPES.map((t) => (
+                  <Button
+                    key={t}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      downloadUploadTemplate(t, users);
+                      toast.success(`${t} template downloaded.`);
+                    }}
+                  >
+                    <Download aria-hidden="true" />
+                    {t}
+                  </Button>
+                ))}
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label>Data File (.csv, .xlsx, .xls)</Label>
@@ -905,6 +954,7 @@ export function UploadsPage() {
                       disabled={isUploading}
                       onClick={() => {
                         setSelectedFile(null);
+                        setParseResult(null);
                         setFileError(null);
                         if (fileInputRef.current) fileInputRef.current.value = "";
                       }}
@@ -937,6 +987,74 @@ export function UploadsPage() {
               </div>
             </div>
 
+            {parseResult ? (
+              <div className="space-y-3 rounded-xl border bg-card p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <StatusBadge tone="neutral" dot={false}>
+                      Rows: {formatNumber(parseResult.totalRows)}
+                    </StatusBadge>
+                    <StatusBadge tone="success" dot={false}>
+                      Valid: {formatNumber(parseResult.validRows.length)}
+                    </StatusBadge>
+                    <StatusBadge
+                      tone={parseResult.errors.length > 0 ? "danger" : "neutral"}
+                      dot={false}
+                    >
+                      Errors: {formatNumber(parseResult.errors.length)}
+                    </StatusBadge>
+                  </div>
+                  {parseResult.errors.length > 0 ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleDownloadPreviewErrors}
+                    >
+                      <Download aria-hidden="true" />
+                      Download error report
+                    </Button>
+                  ) : null}
+                </div>
+
+                {parseResult.previewRows.length > 0 ? (
+                  <div className="max-h-48 overflow-auto rounded-lg border">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b bg-muted/60">
+                          <th className="h-8 px-2.5 text-left font-semibold text-muted-foreground">
+                            Row
+                          </th>
+                          <th className="h-8 px-2.5 text-left font-semibold text-muted-foreground">
+                            Record
+                          </th>
+                          <th className="h-8 px-2.5 text-right font-semibold text-muted-foreground">
+                            Validation
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {parseResult.previewRows.slice(0, 50).map((r) => (
+                          <tr key={r.rowNumber} className="border-b last:border-b-0">
+                            <td className="px-2.5 py-1.5 font-mono">#{r.rowNumber}</td>
+                            <td className="px-2.5 py-1.5">
+                              <p className="font-medium">{r.summary}</p>
+                              {r.error ? <p className="text-primary">{r.error}</p> : null}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-right">
+                              <StatusBadge tone={r.valid ? "success" : "danger"} dot={false}>
+                                {r.valid ? "Valid" : "Error"}
+                              </StatusBadge>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             {fileError ? (
               <div
                 className="flex items-start gap-2 rounded-lg bg-primary-soft p-3 text-xs font-medium text-primary"
@@ -959,18 +1077,24 @@ export function UploadsPage() {
             </Button>
             <Button
               type="button"
-              disabled={!uploadType || !selectedFile || isUploading}
+              disabled={
+                !uploadType ||
+                !selectedFile ||
+                !parseResult ||
+                parseResult.validRows.length === 0 ||
+                isUploading
+              }
               onClick={handleSimulateUpload}
             >
               {isUploading ? (
                 <>
                   <Loader2 className="animate-spin" aria-hidden="true" />
-                  Uploading...
+                  Importing...
                 </>
               ) : (
                 <>
                   <Upload aria-hidden="true" />
-                  Upload
+                  Import {parseResult ? `${parseResult.validRows.length} ` : ""}Valid Rows
                 </>
               )}
             </Button>
@@ -994,7 +1118,7 @@ export function UploadsPage() {
             <AlertDialogAction
               onClick={() => {
                 setOverwriteConfirmOpen(false);
-                executeSimulatedUpload();
+                executeRealImport();
               }}
             >
               Confirm Overwrite

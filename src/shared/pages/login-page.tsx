@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2, Lock, User } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
 import { sanitizeRedirectTarget } from "@/lib/route-guard";
 import { BrandMark } from "@/shared/components/brand-mark";
+import { cn } from "@/lib/utils";
 
 interface LoginPageProps {
   redirectTo?: string | undefined;
@@ -20,21 +21,37 @@ export function LoginPage({ redirectTo }: LoginPageProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const usernameRef = useRef<HTMLInputElement | null>(null);
+  const passwordRef = useRef<HTMLInputElement | null>(null);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (!username.trim() || !password) {
-      setError("Wrong username or password");
+    const trimmedUsername = username.trim();
+    const nextUsernameError = trimmedUsername.length === 0 ? "Enter your username" : null;
+    const nextPasswordError = password.length === 0 ? "Enter your password" : null;
+
+    setUsernameError(nextUsernameError);
+    setPasswordError(nextPasswordError);
+
+    if (nextUsernameError) {
+      usernameRef.current?.focus();
+      return;
+    }
+    if (nextPasswordError) {
+      passwordRef.current?.focus();
       return;
     }
 
     setSubmitting(true);
     try {
-      const result = await signIn(username, password);
+      const result = await signIn(trimmedUsername, password);
       if (!result.ok || !result.user) {
         setError(result.error ?? "Wrong username or password");
         return;
@@ -97,6 +114,7 @@ export function LoginPage({ redirectTo }: LoginPageProps) {
                   aria-hidden="true"
                 />
                 <Input
+                  ref={usernameRef}
                   id="login-username"
                   name="username"
                   type="text"
@@ -105,13 +123,21 @@ export function LoginPage({ redirectTo }: LoginPageProps) {
                   value={username}
                   onChange={(e) => {
                     setUsername(e.target.value);
+                    if (usernameError) setUsernameError(null);
                     if (error) setError(null);
                   }}
                   disabled={submitting}
-                  className="h-11 pl-10"
+                  aria-invalid={Boolean(usernameError)}
+                  className={cn(
+                    "h-11 pl-10",
+                    usernameError && "border-destructive focus-visible:ring-destructive",
+                  )}
                   required
                 />
               </div>
+              {usernameError ? (
+                <p className="text-xs font-medium text-destructive">{usernameError}</p>
+              ) : null}
             </div>
 
             <div className="space-y-2">
@@ -122,6 +148,7 @@ export function LoginPage({ redirectTo }: LoginPageProps) {
                   aria-hidden="true"
                 />
                 <Input
+                  ref={passwordRef}
                   id="login-password"
                   name="password"
                   type={showPassword ? "text" : "password"}
@@ -130,10 +157,15 @@ export function LoginPage({ redirectTo }: LoginPageProps) {
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
+                    if (passwordError) setPasswordError(null);
                     if (error) setError(null);
                   }}
                   disabled={submitting}
-                  className="h-11 pl-10 pr-11"
+                  aria-invalid={Boolean(passwordError)}
+                  className={cn(
+                    "h-11 pl-10 pr-11",
+                    passwordError && "border-destructive focus-visible:ring-destructive",
+                  )}
                   required
                 />
                 <button
@@ -150,6 +182,9 @@ export function LoginPage({ redirectTo }: LoginPageProps) {
                   )}
                 </button>
               </div>
+              {passwordError ? (
+                <p className="text-xs font-medium text-destructive">{passwordError}</p>
+              ) : null}
             </div>
 
             {error ? (

@@ -264,4 +264,59 @@ describe("Mock authentication and role-based route guards", () => {
     });
     expect(screen.queryByText(/switch active asm/i)).not.toBeInTheDocument();
   });
+
+  it("11. shows field-level errors when username and password are empty without banner and focuses username", () => {
+    render(
+      <StoreProvider>
+        <AuthProvider>
+          <LoginPage />
+        </AuthProvider>
+      </StoreProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+
+    expect(screen.getByText("Enter your username")).toBeInTheDocument();
+    expect(screen.getByText("Enter your password")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Username")).toHaveFocus();
+  });
+
+  it("12. focuses password when only password is empty and clears field error on typing", () => {
+    render(
+      <StoreProvider>
+        <AuthProvider>
+          <LoginPage />
+        </AuthProvider>
+      </StoreProvider>,
+    );
+
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "ho" } });
+    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+
+    expect(screen.queryByText("Enter your username")).not.toBeInTheDocument();
+    expect(screen.getByText("Enter your password")).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toHaveFocus();
+
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "1" } });
+    expect(screen.queryByText("Enter your password")).not.toBeInTheDocument();
+  });
+
+  it("13. trims spaces and accepts case-insensitive username on login", async () => {
+    render(
+      <StoreProvider>
+        <AuthProvider>
+          <LoginPage />
+        </AuthProvider>
+      </StoreProvider>,
+    );
+
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "  Asm  " } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+
+    await waitFor(() => {
+      expect(mockNavigate).toHaveBeenCalledWith({ to: "/asm" });
+    });
+  });
 });

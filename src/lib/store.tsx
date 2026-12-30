@@ -1,6 +1,8 @@
 import {
   createContext,
+  useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type Dispatch,
@@ -114,31 +116,166 @@ interface Store {
   setActiveAsmId: Setter<string>;
   settings: Settings;
   setSettings: Setter<Settings>;
+  resetDemoData: () => void;
+}
+
+export const STORE_STORAGE_KEY = "scoop-club-store-state-v1";
+
+interface PersistedStoreState {
+  baseRegions?: Region[];
+  baseUsers?: TeamUser[];
+  uploads?: UploadRecord[];
+  monthlyData?: Record<string, MonthlyDataSummary>;
+  rewards?: Reward[];
+  rules?: ScoopRule[];
+  achievementRatios?: AchievementRatio[];
+  stoneMilestones?: StoneMilestone[];
+  seasons?: SeasonConfig[];
+  games?: GameSchedule[];
+  voucherRedemptions?: VoucherRedemption[];
+  physicalGifts?: PhysicalGiftRedemption[];
+  redemptionAudit?: RedemptionAuditEntry[];
+  broadcasts?: Broadcast[];
+  ledger?: LedgerEntry[];
+  scoopAdjustments?: ScoopAuditEntry[];
+  nudges?: AsmNudge[];
+  activeAsmId?: string;
+  settings?: Settings;
+}
+
+function loadPersistedStore(): PersistedStoreState | null {
+  if (typeof window === "undefined" || typeof window.localStorage?.getItem !== "function") {
+    return null;
+  }
+  try {
+    const raw = window.localStorage.getItem(STORE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    return parsed as PersistedStoreState;
+  } catch {
+    return null;
+  }
 }
 
 const StoreContext = createContext<Store | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [baseRegions, setRegions] = useState(initialRegions);
-  const [baseUsers, setUsers] = useState(initialUsers);
-  const [uploads, setUploads] = useState(initialUploads);
-  const [monthlyData, setMonthlyData] = useState(initialMonthlyData);
-  const [rewards, setRewards] = useState(initialRewards);
-  const [rules, setRules] = useState(initialRules);
-  const [achievementRatios, setAchievementRatios] = useState(initialAchievementRatios);
-  const [stoneMilestones, setStoneMilestones] = useState(initialStoneMilestones);
+  const [initialPersisted] = useState<PersistedStoreState | null>(() => loadPersistedStore());
+
+  const [baseRegions, setRegions] = useState(() => initialPersisted?.baseRegions ?? initialRegions);
+  const [baseUsers, setUsers] = useState(() => initialPersisted?.baseUsers ?? initialUsers);
+  const [uploads, setUploads] = useState(() => initialPersisted?.uploads ?? initialUploads);
+  const [monthlyData, setMonthlyData] = useState(
+    () => initialPersisted?.monthlyData ?? initialMonthlyData,
+  );
+  const [rewards, setRewards] = useState(() => initialPersisted?.rewards ?? initialRewards);
+  const [rules, setRules] = useState(() => initialPersisted?.rules ?? initialRules);
+  const [achievementRatios, setAchievementRatios] = useState(
+    () => initialPersisted?.achievementRatios ?? initialAchievementRatios,
+  );
+  const [stoneMilestones, setStoneMilestones] = useState(
+    () => initialPersisted?.stoneMilestones ?? initialStoneMilestones,
+  );
   const [fullSetBonuses] = useState(initialFullSetBonuses);
-  const [seasons, setSeasons] = useState(initialSeasons);
-  const [games, setGames] = useState(initialGames);
-  const [voucherRedemptions, setVoucherRedemptions] = useState(initialVoucherRedemptions);
-  const [physicalGifts, setPhysicalGifts] = useState(initialPhysicalGifts);
-  const [redemptionAudit, setRedemptionAudit] = useState(initialRedemptionAudit);
-  const [broadcasts, setBroadcasts] = useState(initialBroadcasts);
-  const [ledger, setLedger] = useState(initialLedger);
-  const [scoopAdjustments, setScoopAdjustments] = useState(initialScoopAdjustments);
-  const [nudges, setNudges] = useState(initialNudges);
-  const [activeAsmId, setActiveAsmId] = useState("u-asm-6");
-  const [settings, setSettings] = useState(initialSettings);
+  const [seasons, setSeasons] = useState(() => initialPersisted?.seasons ?? initialSeasons);
+  const [games, setGames] = useState(() => initialPersisted?.games ?? initialGames);
+  const [voucherRedemptions, setVoucherRedemptions] = useState(
+    () => initialPersisted?.voucherRedemptions ?? initialVoucherRedemptions,
+  );
+  const [physicalGifts, setPhysicalGifts] = useState(
+    () => initialPersisted?.physicalGifts ?? initialPhysicalGifts,
+  );
+  const [redemptionAudit, setRedemptionAudit] = useState(
+    () => initialPersisted?.redemptionAudit ?? initialRedemptionAudit,
+  );
+  const [broadcasts, setBroadcasts] = useState(
+    () => initialPersisted?.broadcasts ?? initialBroadcasts,
+  );
+  const [ledger, setLedger] = useState(() => initialPersisted?.ledger ?? initialLedger);
+  const [scoopAdjustments, setScoopAdjustments] = useState(
+    () => initialPersisted?.scoopAdjustments ?? initialScoopAdjustments,
+  );
+  const [nudges, setNudges] = useState(() => initialPersisted?.nudges ?? initialNudges);
+  const [activeAsmId, setActiveAsmId] = useState(() => initialPersisted?.activeAsmId ?? "u-asm-6");
+  const [settings, setSettings] = useState(() => initialPersisted?.settings ?? initialSettings);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.localStorage?.setItem !== "function") {
+      return;
+    }
+    try {
+      const payload: PersistedStoreState = {
+        baseRegions,
+        baseUsers,
+        uploads,
+        monthlyData,
+        rewards,
+        rules,
+        achievementRatios,
+        stoneMilestones,
+        seasons,
+        games,
+        voucherRedemptions,
+        physicalGifts,
+        redemptionAudit,
+        broadcasts,
+        ledger,
+        scoopAdjustments,
+        nudges,
+        activeAsmId,
+        settings,
+      };
+      window.localStorage.setItem(STORE_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota errors in demo mode
+    }
+  }, [
+    baseRegions,
+    baseUsers,
+    uploads,
+    monthlyData,
+    rewards,
+    rules,
+    achievementRatios,
+    stoneMilestones,
+    seasons,
+    games,
+    voucherRedemptions,
+    physicalGifts,
+    redemptionAudit,
+    broadcasts,
+    ledger,
+    scoopAdjustments,
+    nudges,
+    activeAsmId,
+    settings,
+  ]);
+
+  const resetDemoData = useCallback(() => {
+    if (typeof window !== "undefined" && typeof window.localStorage?.removeItem === "function") {
+      window.localStorage.removeItem(STORE_STORAGE_KEY);
+    }
+    setRegions(initialRegions);
+    setUsers(initialUsers);
+    setUploads(initialUploads);
+    setMonthlyData(initialMonthlyData);
+    setRewards(initialRewards);
+    setRules(initialRules);
+    setAchievementRatios(initialAchievementRatios);
+    setStoneMilestones(initialStoneMilestones);
+    setSeasons(initialSeasons);
+    setGames(initialGames);
+    setVoucherRedemptions(initialVoucherRedemptions);
+    setPhysicalGifts(initialPhysicalGifts);
+    setRedemptionAudit(initialRedemptionAudit);
+    setBroadcasts(initialBroadcasts);
+    setLedger(initialLedger);
+    setScoopAdjustments(initialScoopAdjustments);
+    setNudges(initialNudges);
+    setActiveAsmId("u-asm-6");
+    setSettings(initialSettings);
+  }, []);
 
   const users = useMemo(() => {
     const stats = computeUserScoopStats(ledger);
@@ -214,6 +351,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setActiveAsmId,
       settings,
       setSettings,
+      resetDemoData,
     }),
     [
       regions,
@@ -241,6 +379,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       nudges,
       activeAsmId,
       settings,
+      resetDemoData,
     ],
   );
 
