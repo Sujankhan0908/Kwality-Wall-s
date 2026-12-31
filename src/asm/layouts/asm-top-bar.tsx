@@ -11,7 +11,24 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { isDemoModeEnabled, useAuth } from "@/lib/auth-context";
+import { formatDisplayDate } from "@/lib/format";
 import { useStore } from "@/lib/store";
+
+function formatDataAsOf(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+    return formatDisplayDate(trimmed);
+  }
+  const match =
+    /(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:\s+(\d{4}))?/i.exec(trimmed);
+  if (match) {
+    const day = Number(match[1]);
+    const month = match[2]!.charAt(0).toUpperCase() + match[2]!.slice(1, 3).toLowerCase();
+    const year = match[3] ?? String(new Date().getFullYear());
+    return `${day} ${month} ${year}`;
+  }
+  return trimmed;
+}
 
 export function AsmTopBar() {
   const navigate = useNavigate();
@@ -20,7 +37,7 @@ export function AsmTopBar() {
   const asmUsers = users.filter((u) => u.role === "ASM");
   const activeAsm = asmUsers.find((a) => a.id === activeAsmId) ?? asmUsers[0]!;
   const lastUpload = uploads.find((u) => u.status !== "Failed");
-  const dataAsOf = lastUpload?.date ?? settings.lastSuccessfulRefresh;
+  const dataAsOf = formatDataAsOf(lastUpload?.date ?? settings.lastSuccessfulRefresh);
   const showDemoSwitcher = currentUser?.role === "ASM" && isDemoModeEnabled();
   const initials = activeAsm.name
     .split(" ")

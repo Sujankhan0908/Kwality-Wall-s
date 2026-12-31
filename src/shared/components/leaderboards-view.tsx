@@ -8,20 +8,13 @@ import { Segmented } from "@/shared/components/segmented";
 import { achievementTone, StatusBadge, toneTextClass } from "@/shared/components/status-badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatNumber, percent } from "@/lib/format";
-import { getUserRollup } from "@/lib/metrics";
+import { buildPeriodOptionsFromSeasons, getUserRollup } from "@/lib/metrics";
 import { type TeamUser, type TrackedMonthKey } from "@/lib/mock-data";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 type RoleTab = "RSSM" | "BDA" | "CSO_SE_CSE";
 type ScopeView = "regional" | "national";
-
-const MONTHS = [
-  { value: "2026-12", label: "December 2026" },
-  { value: "2026-11", label: "November 2026" },
-  { value: "2026-10", label: "October 2026" },
-  { value: "2026-09", label: "September 2026" },
-] as const;
 
 interface LeaderboardRow {
   rank: number;
@@ -39,17 +32,24 @@ interface LeaderboardsViewProps {
 }
 
 export function LeaderboardsView({ mode, asmName, asmRegion }: LeaderboardsViewProps) {
-  const { users, regions } = useStore();
+  const { users, regions, seasons } = useStore();
+
+  const monthOptions = useMemo(
+    () => buildPeriodOptionsFromSeasons(seasons).filter((o) => o.kind === "month"),
+    [seasons],
+  );
+  const defaultMonth = monthOptions[monthOptions.length - 1]?.value ?? "2027-04";
 
   const [roleTab, setRoleTab] = useState<RoleTab>("RSSM");
   const [scope, setScope] = useState<ScopeView>("regional");
-  const [month, setMonth] = useState<string>("2026-12");
+  const [month, setMonth] = useState<string>(defaultMonth);
   const [regionFilter, setRegionFilter] = useState<string>(
     mode === "asm" && asmRegion ? asmRegion : "all",
   );
 
   const activeRegion = mode === "asm" && asmRegion ? asmRegion : regionFilter;
-  const monthMeta = MONTHS.find((m) => m.value === month) ?? MONTHS[0];
+  const activeMonth = monthOptions.some((m) => m.value === month) ? month : defaultMonth;
+  const monthMeta = monthOptions.find((m) => m.value === activeMonth) ?? monthOptions[0];
 
   const rows = useMemo<LeaderboardRow[]>(() => {
     const roleMatched = users.filter((u) => {
@@ -67,7 +67,7 @@ export function LeaderboardsView({ mode, asmName, asmRegion }: LeaderboardsViewP
       const rollup = getUserRollup(
         user,
         users,
-        scope === "regional" ? (month as TrackedMonthKey) : undefined,
+        scope === "regional" ? (activeMonth as TrackedMonthKey) : undefined,
       );
       const placements = rollup.placements;
       const target = rollup.target;
@@ -90,7 +90,7 @@ export function LeaderboardsView({ mode, asmName, asmRegion }: LeaderboardsViewP
     });
 
     return computed.map((item, idx) => ({ ...item, rank: idx + 1 }));
-  }, [users, roleTab, scope, activeRegion, month, asmName]);
+  }, [users, roleTab, scope, activeRegion, activeMonth, asmName]);
 
   const columns: Column<LeaderboardRow>[] = [
     {
@@ -180,7 +180,7 @@ export function LeaderboardsView({ mode, asmName, asmRegion }: LeaderboardsViewP
       title="Leaderboards"
       description={
         scope === "regional"
-          ? `Regional monthly leaderboard (${monthMeta.label}) · Achievement % = Placements / Own Target × 100.`
+          ? `Regional monthly leaderboard (${monthMeta?.label ?? activeMonth}) · Achievement % = Placements / Own Target × 100.`
           : "National whole-programme leaderboard across all regions · Achievement % = Placements / Own Target × 100."
       }
       action={
@@ -225,9 +225,9 @@ export function LeaderboardsView({ mode, asmName, asmRegion }: LeaderboardsViewP
             <>
               <FilterSelect
                 label="Month"
-                value={month}
+                value={activeMonth}
                 onChange={setMonth}
-                options={MONTHS.map((m) => ({ value: m.value, label: m.label }))}
+                options={monthOptions.map((m) => ({ value: m.value, label: m.label }))}
                 className="w-full sm:w-[175px]"
               />
               {mode === "ho" ? (

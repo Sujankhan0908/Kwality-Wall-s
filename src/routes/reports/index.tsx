@@ -3,9 +3,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { ReportsPage } from "@/ho/pages/reports-page";
 
 const title = "Reports";
-const description = "Programme performance, Scoops liability, and reward redemptions.";
+const description = "Pick a report to view and export programme data.";
 
-export const Route = createFileRoute("/reports")({
+export const Route = createFileRoute("/reports/")({
   head: () => ({
     meta: [
       { title: `${title} · SCOOP CLUB HO Admin` },

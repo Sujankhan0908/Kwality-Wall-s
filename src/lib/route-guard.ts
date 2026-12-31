@@ -13,7 +13,7 @@ export function getHomePathForRole(role: AuthRole): "/" | "/asm" {
 
 export function canRoleAccessPath(role: AuthRole, path: string): boolean {
   const pathname = path.split("?")[0] ?? path;
-  if (pathname === "/login") return false;
+  if (pathname === "/login" || pathname === "/broadcasts") return false;
   if (role === "ASM") {
     return isAsmPath(pathname);
   }
@@ -57,5 +57,9 @@ export function enforceRouteAccess(
   if (user.role === "ASM" && !isAsmPath(pathname)) {
     toast.error("You don't have access to that page");
     throw redirect({ to: "/asm" });
+  }
+
+  if (pathname === "/broadcasts") {
+    throw redirect({ to: "/" });
   }
 }

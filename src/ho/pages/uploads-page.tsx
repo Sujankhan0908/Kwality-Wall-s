@@ -1,6 +1,5 @@
 import {
   AlertTriangle,
-  Calendar,
   CheckCircle2,
   CloudUpload,
   Database,
@@ -62,6 +61,7 @@ import { formatNumber, percent } from "@/lib/format";
 import { getUserRollup } from "@/lib/metrics";
 import {
   UPLOAD_TYPES,
+  type TrackedMonthKey,
   type UploadRecord,
   type UploadStatus,
   type UploadType,
@@ -70,8 +70,7 @@ import { useStore } from "@/lib/store";
 import {
   applyParsedUpload,
   downloadUploadTemplate,
-  parseUploadBuffer,
-  UPLOAD_TEMPLATE_HEADERS,
+  parseAutoDetectedUploadBuffer,
   type UploadParseResult,
 } from "@/lib/upload-parser";
 import { cn } from "@/lib/utils";
@@ -137,6 +136,27 @@ const MONTH_SHORT = [
   "Dec",
 ] as const;
 
+const MONTH_LONG = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+function formatMonthYearLabel(monthKey: string): string {
+  const [yStr, mStr] = monthKey.split("-");
+  const mIdx = Number(mStr) - 1;
+  return `${MONTH_LONG[mIdx] ?? mStr} ${yStr}`;
+}
+
 type MonthAccess = "current" | "previous" | "older" | "future";
 
 function toMonthKey(year: number, monthIndex: number): string {
@@ -175,35 +195,46 @@ export function UploadsPage() {
     setUsers,
     ledger,
     setLedger,
+    achievementRatios,
     settings,
   } = useStore();
 
   const now = useMemo(() => new Date(), []);
   const currentYear = now.getFullYear();
   const currentMonthIndex = now.getMonth();
-  const prevYear = currentMonthIndex === 0 ? currentYear - 1 : currentYear;
-  const prevMonthIndex = currentMonthIndex === 0 ? 11 : currentMonthIndex - 1;
-
   const currentMonthKey = toMonthKey(currentYear, currentMonthIndex);
-  const previousMonthKey = toMonthKey(prevYear, prevMonthIndex);
-  const eligibleMonths = useMemo(
-    () => [
-      { key: currentMonthKey, label: `${MONTH_SHORT[currentMonthIndex]} ${currentYear} (Current)` },
-      { key: previousMonthKey, label: `${MONTH_SHORT[prevMonthIndex]} ${prevYear} (Previous)` },
-    ],
-    [currentMonthKey, previousMonthKey, currentMonthIndex, currentYear, prevMonthIndex, prevYear],
+
+  const latestUploadedMonthKey = useMemo(() => {
+    const keys = uploads
+      .map((u) => u.monthKey)
+      .filter((k) => /^\d{4}-\d{2}$/.test(k))
+      .sort();
+    return keys[keys.length - 1] ?? currentMonthKey;
+  }, [uploads, currentMonthKey]);
+
+  const defaultYear = Number(latestUploadedMonthKey.slice(0, 4)) || currentYear;
+
+  const [selectedYear, setSelectedYear] = useState<number>(defaultYear);
+  const [selectedMonthKey, setSelectedMonthKey] = useState<string>(latestUploadedMonthKey);
+  const [historyMonthFilter, setHistoryMonthFilter] = useState<string | null>(
+    latestUploadedMonthKey,
   );
 
-  const [selectedYear, setSelectedYear] = useState<number>(currentYear);
-  const [selectedMonthKey, setSelectedMonthKey] = useState<string>(currentMonthKey);
+  const availableYears = useMemo(() => {
+    const yearSet = new Set<number>([currentYear - 1, currentYear, currentYear + 1, defaultYear]);
+    for (const u of uploads) {
+      if (/^\d{4}-\d{2}$/.test(u.monthKey)) {
+        yearSet.add(Number(u.monthKey.slice(0, 4)));
+      }
+    }
+    return [...yearSet].sort((a, b) => a - b);
+  }, [uploads, currentYear, defaultYear]);
 
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [detailId, setDetailId] = useState<string | null>(null);
 
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploadType, setUploadType] = useState<UploadType | "">("");
-  const [uploadMonthKey, setUploadMonthKey] = useState<string>(currentMonthKey);
   const [overwriteConfirmOpen, setOverwriteConfirmOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [parseResult, setParseResult] = useState<UploadParseResult | null>(null);
@@ -215,11 +246,71 @@ export function UploadsPage() {
 
   const detail = uploads.find((item) => item.id === detailId) ?? null;
 
-  // BDA & CSO / SE / CSE roll-ups calculated from direct reports (reportsTo)
+  const selectedMonthSummary = useMemo(() => {
+    const [yStr, mStr] = selectedMonthKey.split("-");
+    const year = Number(yStr) || selectedYear;
+    const monthIdx = Math.max(0, (Number(mStr) || 1) - 1);
+    const { access } = getMonthAccess(year, monthIdx, now);
+    const eligible = access === "current" || access === "previous";
+    const monthUploads = uploads.filter((u) => u.monthKey === selectedMonthKey);
+    const latest = monthUploads[0] ?? null;
+
+    const rssmUsers = users.filter((u) => u.role === "RSSM");
+    const rssmTarget = rssmUsers.reduce(
+      (sum, u) => sum + (u.monthlyTargets[selectedMonthKey as TrackedMonthKey] ?? 0),
+      0,
+    );
+    const rssmPlaced = rssmUsers.reduce(
+      (sum, u) => sum + (u.monthlyPlacements[selectedMonthKey as TrackedMonthKey] ?? 0),
+      0,
+    );
+    const achievedPct = percent(rssmPlaced, rssmTarget);
+
+    const errorRows = monthUploads.reduce((sum, u) => sum + u.errors, 0);
+    const validationErrors = monthUploads.flatMap((u) =>
+      u.validationErrors.map((err) => ({ file: u.file, ...err })),
+    );
+
+    const statusLabel = monthUploads.length > 0 ? "Uploaded" : eligible ? "Open" : "Locked";
+    const statusToneValue: Tone =
+      monthUploads.length > 0 ? "success" : eligible ? "danger" : "neutral";
+
+    return {
+      label: formatMonthYearLabel(selectedMonthKey),
+      eligible,
+      monthUploads,
+      latest,
+      rssmTarget,
+      rssmPlaced,
+      achievedPct,
+      errorRows,
+      validationErrors,
+      statusLabel,
+      statusToneValue,
+    };
+  }, [selectedMonthKey, selectedYear, now, uploads, users]);
+
+  const handleDownloadSelectedMonthErrors = () => {
+    if (selectedMonthSummary.validationErrors.length === 0) return;
+    downloadCsv(
+      `upload-errors-${selectedMonthKey}`,
+      ["File", "Row Number", "Field", "Error Description", "Suggested Correction"],
+      selectedMonthSummary.validationErrors.map((err) => [
+        err.file,
+        err.row,
+        err.field,
+        err.description,
+        err.suggestion,
+      ]),
+    );
+    toast.success(`Error report downloaded for ${selectedMonthSummary.label}`);
+  };
+
+  // BDA & CSO / SE / CSE roll-ups calculated from direct reports (reportsTo) for the selected month
   const bdaCsoRollups = useMemo(() => {
     const managers = users.filter((u) => u.role === "BDA" || u.role === "CSO / SE / CSE");
     return managers.map((mgr) => {
-      const rollup = getUserRollup(mgr, users, "2026-12");
+      const rollup = getUserRollup(mgr, users, selectedMonthKey as TrackedMonthKey);
       return {
         id: mgr.id,
         name: mgr.name,
@@ -231,12 +322,13 @@ export function UploadsPage() {
         placed: rollup.placements,
       };
     });
-  }, [users]);
+  }, [users, selectedMonthKey]);
 
   const filtered = uploads.filter(
     (item) =>
       (statusFilter === "all" || item.status === statusFilter) &&
-      (typeFilter === "all" || item.type === typeFilter),
+      (typeFilter === "all" || item.type === typeFilter) &&
+      (!historyMonthFilter || item.monthKey === historyMonthFilter),
   );
 
   const totalUploads = uploads.length;
@@ -250,8 +342,6 @@ export function UploadsPage() {
   const totalFailedRecords = uploads.reduce((sum, item) => sum + item.errors, 0);
 
   const resetDialog = () => {
-    setUploadType("");
-    setUploadMonthKey(selectedMonthKey === previousMonthKey ? previousMonthKey : currentMonthKey);
     setSelectedFile(null);
     setParseResult(null);
     setFileError(null);
@@ -262,10 +352,8 @@ export function UploadsPage() {
     }
   };
 
-  const handleOpenUpload = (presetType?: UploadType, presetMonthKey?: string) => {
+  const handleOpenUpload = () => {
     resetDialog();
-    if (presetType) setUploadType(presetType);
-    if (presetMonthKey) setUploadMonthKey(presetMonthKey);
     setUploadOpen(true);
   };
 
@@ -275,17 +363,20 @@ export function UploadsPage() {
     if (!open) resetDialog();
   };
 
-  const runParsePreview = async (file: File, chosenType: UploadType | "") => {
-    if (!chosenType) {
-      setParseResult(null);
-      return;
-    }
+  const runParsePreview = async (file: File) => {
     try {
       const buffer = await file.arrayBuffer();
-      const parsed = parseUploadBuffer(buffer, chosenType, users, now);
-      setParseResult(parsed);
-      if (parsed.missingColumns.length > 0) {
-        setFileError(`Missing required columns: ${parsed.missingColumns.join(", ")}`);
+      const detected = parseAutoDetectedUploadBuffer(buffer, users, now);
+      if (detected.error || !detected.parseResult) {
+        setParseResult(null);
+        setFileError(
+          detected.error ?? "We couldn't tell what this file is. Use one of the templates.",
+        );
+        return;
+      }
+      setParseResult(detected.parseResult);
+      if (detected.parseResult.missingColumns.length > 0) {
+        setFileError(`Missing required columns: ${detected.parseResult.missingColumns.join(", ")}`);
       } else {
         setFileError(null);
       }
@@ -308,7 +399,7 @@ export function UploadsPage() {
     }
     setFileError(null);
     setSelectedFile(file);
-    void runParsePreview(file, uploadType);
+    void runParsePreview(file);
   };
 
   const handleInputChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -338,7 +429,7 @@ export function UploadsPage() {
   };
 
   const executeRealImport = () => {
-    if (!uploadType || !selectedFile || !parseResult) return;
+    if (!selectedFile || !parseResult) return;
     setIsUploading(true);
     try {
       const { nextUsers, nextLedger, nextMonthlyData, uploadRecord } = applyParsedUpload({
@@ -350,6 +441,7 @@ export function UploadsPage() {
         users,
         ledger,
         monthlyData,
+        achievementRatios,
       });
 
       setUsers(nextUsers);
@@ -379,11 +471,6 @@ export function UploadsPage() {
   };
 
   const handleSimulateUpload = () => {
-    if (!uploadType) {
-      setFileError("Please select an upload type before uploading.");
-      toast.error("Please select an upload type.");
-      return;
-    }
     if (!selectedFile || !parseResult) {
       setFileError("Please choose a CSV or Excel file to upload.");
       return;
@@ -394,11 +481,15 @@ export function UploadsPage() {
       return;
     }
 
-    const monthsToCheck =
-      parseResult.targetMonthKeys.length > 0 ? parseResult.targetMonthKeys : [uploadMonthKey];
-    const hasExistingData = uploads.some(
-      (u) => monthsToCheck.includes(u.monthKey) && u.type === uploadType && u.status !== "Failed",
-    );
+    const monthsToCheck = parseResult.targetMonthKeys;
+    const hasExistingData =
+      monthsToCheck.length > 0 &&
+      uploads.some(
+        (u) =>
+          monthsToCheck.includes(u.monthKey) &&
+          u.type === parseResult.type &&
+          u.status !== "Failed",
+      );
     if (hasExistingData) {
       setOverwriteConfirmOpen(true);
       return;
@@ -590,18 +681,18 @@ export function UploadsPage() {
         />
       </div>
 
-      {/* Calendar-Based Year View */}
+      {/* Compact Monthly Upload Calendar */}
       <SectionCard
         className="mt-6"
         title="Monthly Upload Calendar"
-        description="Only the current and immediately previous calendar months allow uploads and overwrites. Older and future months are locked."
+        description="Uploads open for the current and previous month only."
         action={
           <Select value={String(selectedYear)} onValueChange={(v) => setSelectedYear(Number(v))}>
-            <SelectTrigger className="w-[110px]" aria-label="Select year">
+            <SelectTrigger className="w-[100px]" aria-label="Select year">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {[currentYear - 1, currentYear, currentYear + 1].map((yr) => (
+              {availableYears.map((yr) => (
                 <SelectItem key={yr} value={String(yr)}>
                   {yr}
                 </SelectItem>
@@ -610,10 +701,10 @@ export function UploadsPage() {
           </Select>
         }
       >
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
           {MONTH_SHORT.map((mName, idx) => {
             const key = toMonthKey(selectedYear, idx);
-            const { access, opensOn } = getMonthAccess(selectedYear, idx, now);
+            const { access } = getMonthAccess(selectedYear, idx, now);
             const eligible = access === "current" || access === "previous";
             const monthUploads = uploads.filter((u) => u.monthKey === key);
             const isSelected = selectedMonthKey === key;
@@ -622,72 +713,132 @@ export function UploadsPage() {
               <button
                 key={key}
                 type="button"
-                disabled={!eligible}
-                onClick={() => setSelectedMonthKey(key)}
+                onClick={() => {
+                  setSelectedMonthKey(key);
+                  setHistoryMonthFilter(key);
+                }}
                 className={cn(
-                  "flex flex-col justify-between rounded-xl border p-3 text-left transition-colors",
-                  eligible
-                    ? "cursor-pointer hover:border-primary/50 hover:bg-accent/40"
-                    : "cursor-not-allowed bg-muted/40 opacity-75",
-                  isSelected && eligible && "border-primary ring-1 ring-primary/30",
+                  "flex min-h-[56px] cursor-pointer flex-col justify-between rounded-lg border px-2.5 py-1.5 text-left transition-colors hover:bg-accent/40",
+                  monthUploads.length > 0
+                    ? "border-border bg-card"
+                    : eligible
+                      ? "border-primary/70 bg-primary-soft/20"
+                      : "border-border bg-muted/40 text-muted-foreground",
+                  isSelected && "border-foreground ring-1 ring-foreground/25",
                 )}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-sm font-bold">
-                    <Calendar className="size-3.5 text-primary" aria-hidden="true" />
-                    {mName} {selectedYear}
+                <div className="flex items-center justify-between gap-1">
+                  <span
+                    className={cn(
+                      "text-xs font-bold",
+                      monthUploads.length === 0 && !eligible
+                        ? "text-muted-foreground"
+                        : "text-foreground",
+                    )}
+                  >
+                    {mName}
                   </span>
-                  {access === "current" ? (
-                    <StatusBadge tone="success" dot={false}>
-                      Current
-                    </StatusBadge>
-                  ) : access === "previous" ? (
-                    <StatusBadge tone="info" dot={false}>
-                      Previous
-                    </StatusBadge>
+                  {monthUploads.length > 0 ? (
+                    <CheckCircle2 className="size-3.5 shrink-0 text-success" aria-hidden="true" />
+                  ) : eligible ? (
+                    <span className="text-[10px] font-semibold text-primary">
+                      {access === "current" ? "Current" : "Previous"}
+                    </span>
                   ) : (
-                    <Lock className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                    <Lock className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
                   )}
                 </div>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {access === "future"
-                    ? opensOn
-                    : access === "older"
-                      ? "Locked"
-                      : monthUploads.length > 0
-                        ? `${monthUploads.length} upload(s) recorded`
-                        : "Eligible · No uploads yet"}
-                </p>
+
+                {monthUploads.length > 0 ? (
+                  <span className="text-[11px] font-medium text-muted-foreground">
+                    {monthUploads.length} {monthUploads.length === 1 ? "file" : "files"}
+                  </span>
+                ) : eligible ? (
+                  <span className="text-[11px] font-semibold text-primary">Open</span>
+                ) : null}
               </button>
             );
           })}
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/20 p-4">
-          <div className="text-xs">
-            <p className="font-semibold text-foreground">
-              Selected Month: {selectedMonthKey} ·{" "}
-              {monthlyData[selectedMonthKey]?.lastUpdated
-                ? `Last updated ${monthlyData[selectedMonthKey]?.lastUpdated}`
-                : "Ready for upload"}
-            </p>
-            <p className="mt-0.5 text-muted-foreground">
-              Available types: Participants, Monthly Targets (RSSM), Monthly Achievements (RSSM).
-            </p>
+        <p className="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1">
+            <CheckCircle2 className="size-3 text-success" aria-hidden="true" />
+            Uploaded
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="inline-flex items-center gap-1">
+            <span
+              className="inline-block size-2.5 rounded-xs border border-primary"
+              aria-hidden="true"
+            />
+            Open
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="inline-flex items-center gap-1">
+            <Lock className="size-3 text-muted-foreground" aria-hidden="true" />
+            Locked
+          </span>
+        </p>
+
+        {/* Selected Month Summary Panel */}
+        <div className="mt-3 flex flex-col gap-2 rounded-lg border bg-muted/25 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-foreground">
+                {selectedMonthSummary.label}
+              </span>
+              <StatusBadge tone={selectedMonthSummary.statusToneValue} dot={false}>
+                {selectedMonthSummary.statusLabel}
+              </StatusBadge>
+            </div>
+
+            {selectedMonthSummary.monthUploads.length === 0 && !selectedMonthSummary.eligible ? (
+              <p className="text-xs text-muted-foreground">No uploads for this month.</p>
+            ) : (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                <span>
+                  {selectedMonthSummary.monthUploads.length > 0 && selectedMonthSummary.latest
+                    ? `${selectedMonthSummary.monthUploads.length} ${selectedMonthSummary.monthUploads.length === 1 ? "file" : "files"} · ${selectedMonthSummary.latest.file} · ${selectedMonthSummary.latest.date}`
+                    : "0 files uploaded yet"}
+                </span>
+                <span>
+                  RSSM:{" "}
+                  <strong className="text-foreground">
+                    {formatNumber(selectedMonthSummary.rssmPlaced)}
+                  </strong>{" "}
+                  / {formatNumber(selectedMonthSummary.rssmTarget)} (
+                  {selectedMonthSummary.achievedPct}%)
+                </span>
+                {selectedMonthSummary.errorRows > 0 ? (
+                  <span className="inline-flex items-center gap-1.5 text-warning">
+                    {formatNumber(selectedMonthSummary.errorRows)} rows with errors
+                    {selectedMonthSummary.validationErrors.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={handleDownloadSelectedMonthErrors}
+                        className="cursor-pointer font-semibold text-primary underline-offset-2 hover:underline"
+                      >
+                        Download error report
+                      </button>
+                    ) : null}
+                  </span>
+                ) : null}
+              </div>
+            )}
           </div>
-          <div className="flex flex-wrap gap-2">
-            {UPLOAD_TYPES.map((t) => (
-              <Button
-                key={t}
-                size="sm"
-                variant="outline"
-                onClick={() => handleOpenUpload(t, selectedMonthKey)}
-              >
-                <Upload aria-hidden="true" />
-                {t}
-              </Button>
-            ))}
-          </div>
+
+          {selectedMonthSummary.eligible ? (
+            <Button
+              type="button"
+              size="sm"
+              className="shrink-0 self-start sm:self-center"
+              onClick={handleOpenUpload}
+            >
+              <Upload aria-hidden="true" />
+              Upload file
+            </Button>
+          ) : null}
         </div>
       </SectionCard>
 
@@ -786,6 +937,18 @@ export function UploadsPage() {
           emptyMessage="No uploads match the selected filters."
           toolbar={
             <>
+              {historyMonthFilter ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9 gap-1.5"
+                  onClick={() => setHistoryMonthFilter(null)}
+                >
+                  Month: {historyMonthFilter}
+                  <X className="size-3.5" aria-hidden="true" />
+                </Button>
+              ) : null}
               <FilterSelect
                 label="Upload Type"
                 value={typeFilter}
@@ -793,6 +956,8 @@ export function UploadsPage() {
                 options={[
                   { value: "all", label: "All types" },
                   ...UPLOAD_TYPES.map((t) => ({ value: t, label: t })),
+                  { value: "Rewards", label: "Rewards" },
+                  { value: "Voucher Codes", label: "Voucher Codes" },
                 ]}
                 className="w-full sm:w-[180px]"
               />
@@ -818,100 +983,31 @@ export function UploadsPage() {
           <DialogHeader>
             <DialogTitle>Upload New File</DialogTitle>
             <DialogDescription>
-              Parse and validate .xlsx, .xls, or .csv files in the browser before importing valid
-              rows into the store.
+              Drop a .csv, .xlsx, or .xls file (up to 25 MB). Upload type and month are detected
+              from the header row.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="upload-month">Target Month</Label>
-                <Select
-                  value={uploadMonthKey}
-                  onValueChange={setUploadMonthKey}
-                  disabled={isUploading}
-                >
-                  <SelectTrigger id="upload-month">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {eligibleMonths.map((m) => (
-                      <SelectItem key={m.key} value={m.key}>
-                        {m.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="upload-type">Upload Type</Label>
-                <Select
-                  value={uploadType}
-                  onValueChange={(value) => {
-                    const nextType = value as UploadType;
-                    setUploadType(nextType);
-                    if (selectedFile) {
-                      void runParsePreview(selectedFile, nextType);
-                    }
-                  }}
-                  disabled={isUploading}
-                >
-                  <SelectTrigger id="upload-type">
-                    <SelectValue placeholder="Select upload type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {UPLOAD_TYPES.map((type) => (
-                      <SelectItem key={type} value={type}>
-                        {type}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {uploadType ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs">
-                <div>
-                  <span className="font-semibold text-foreground">Required columns: </span>
-                  <span className="text-muted-foreground">
-                    {UPLOAD_TEMPLATE_HEADERS[uploadType].join(", ")}
-                  </span>
-                </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border bg-muted/20 px-3 py-2 text-xs">
+              <span className="font-medium text-muted-foreground">Download template:</span>
+              {UPLOAD_TYPES.map((t) => (
                 <Button
+                  key={t}
                   type="button"
-                  variant="outline"
+                  variant="link"
                   size="sm"
+                  className="h-auto p-0 text-xs"
                   onClick={() => {
-                    downloadUploadTemplate(uploadType, users);
-                    toast.success(`${uploadType} template downloaded.`);
+                    downloadUploadTemplate(t, users);
+                    toast.success(`${t} template downloaded.`);
                   }}
                 >
-                  <Download aria-hidden="true" />
-                  Download template
+                  <Download className="mr-1 size-3.5" aria-hidden="true" />
+                  {t}
                 </Button>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-xs">
-                <span className="font-medium text-muted-foreground">Download template:</span>
-                {UPLOAD_TYPES.map((t) => (
-                  <Button
-                    key={t}
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      downloadUploadTemplate(t, users);
-                      toast.success(`${t} template downloaded.`);
-                    }}
-                  >
-                    <Download aria-hidden="true" />
-                    {t}
-                  </Button>
-                ))}
-              </div>
-            )}
+              ))}
+            </div>
 
             <div className="space-y-2">
               <Label>Data File (.csv, .xlsx, .xls)</Label>
@@ -991,8 +1087,16 @@ export function UploadsPage() {
               <div className="space-y-3 rounded-xl border bg-card p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <StatusBadge tone="info" dot={false}>
+                      Detected: {parseResult.type}
+                    </StatusBadge>
+                    {Object.entries(parseResult.monthCounts).map(([mk, count]) => (
+                      <StatusBadge key={mk} tone="neutral" dot={false}>
+                        {mk}: {formatNumber(count)}
+                      </StatusBadge>
+                    ))}
                     <StatusBadge tone="neutral" dot={false}>
-                      Rows: {formatNumber(parseResult.totalRows)}
+                      Total rows: {formatNumber(parseResult.totalRows)}
                     </StatusBadge>
                     <StatusBadge tone="success" dot={false}>
                       Valid: {formatNumber(parseResult.validRows.length)}
@@ -1078,11 +1182,7 @@ export function UploadsPage() {
             <Button
               type="button"
               disabled={
-                !uploadType ||
-                !selectedFile ||
-                !parseResult ||
-                parseResult.validRows.length === 0 ||
-                isUploading
+                !selectedFile || !parseResult || parseResult.validRows.length === 0 || isUploading
               }
               onClick={handleSimulateUpload}
             >
@@ -1108,9 +1208,9 @@ export function UploadsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Overwrite existing monthly data?</AlertDialogTitle>
             <AlertDialogDescription>
-              An upload for <strong>{uploadType}</strong> already exists for{" "}
-              <strong>{uploadMonthKey}</strong>. Confirming will overwrite the existing monthly data
-              in demo state.
+              An upload for <strong>{parseResult?.type ?? "this type"}</strong> already exists for{" "}
+              <strong>{parseResult?.targetMonthKeys.join(", ") || "the selected month"}</strong>.
+              Confirming will overwrite the existing monthly data in demo state.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

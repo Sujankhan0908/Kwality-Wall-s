@@ -1,4 +1,4 @@
-import { CheckCircle2, Flag, MoreHorizontal, Star, TrendingUp, Users } from "lucide-react";
+import { CheckCircle2, Flag, Star, TrendingUp, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { MemberDetailSheet } from "@/asm/components/member-detail-sheet";
@@ -8,30 +8,39 @@ import { KpiCard } from "@/shared/components/kpi-card";
 import { PageHeader } from "@/shared/components/page-header";
 import { SectionCard } from "@/shared/components/section-card";
 import { achievementTone, StatusBadge, toneTextClass } from "@/shared/components/status-badge";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { formatNumber, percent } from "@/lib/format";
-import { type TeamUser } from "@/lib/mock-data";
+import { computePeriodOverview, getLeafFieldUsers, getUserRollup } from "@/lib/metrics";
+import { type TeamUser, type TrackedMonthKey } from "@/lib/mock-data";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 interface AsmTeamRow {
   user: TeamUser;
+  placed: number;
+  target: number;
   achievement: number;
   stones: number;
 }
 
 export function AsmTeamPage() {
-  const { users, activeAsmId } = useStore();
+  const { regions, users, ledger, seasons, activeAsmId, settings } = useStore();
 
+  const [periodValue, setPeriodValue] = useState<string | undefined>(undefined);
   const [roleFilter, setRoleFilter] = useState("all");
   const [perfFilter, setPerfFilter] = useState("all");
   const [selectedMember, setSelectedMember] = useState<TeamUser | null>(null);
+
+  const { periodOptions, selectedOption, activeSeason } = computePeriodOverview({
+    regions,
+    users,
+    ledger,
+    seasons,
+    periodValue,
+  });
+
+  const periodFilter = selectedOption?.value ?? "";
+  const periodLabel = selectedOption?.label ?? activeSeason?.name ?? settings.seasonName;
+  const selectedMonths = useMemo(() => selectedOption?.months ?? [], [selectedOption?.months]);
 
   const asmUsers = useMemo(() => users.filter((u) => u.role === "ASM"), [users]);
   const activeAsm = asmUsers.find((a) => a.id === activeAsmId) ?? asmUsers[0]!;
@@ -47,12 +56,23 @@ export function AsmTeamPage() {
   );
 
   const allRows = useMemo<AsmTeamRow[]>(() => {
-    return asmTeam.map((user) => ({
-      user,
-      achievement: percent(user.placed, user.target),
-      stones: user.stonesUnlocked ?? 0,
-    }));
-  }, [asmTeam]);
+    return asmTeam.map((user) => {
+      let placed = 0;
+      let target = 0;
+      for (const mk of selectedMonths) {
+        const rollup = getUserRollup(user, users, mk as TrackedMonthKey);
+        placed += rollup.placements;
+        target += rollup.target;
+      }
+      return {
+        user,
+        placed,
+        target,
+        achievement: percent(placed, target),
+        stones: user.stonesUnlocked ?? 0,
+      };
+    });
+  }, [asmTeam, users, selectedMonths]);
 
   const filteredRows = useMemo(() => {
     return allRows.filter((row) => {
@@ -70,8 +90,21 @@ export function AsmTeamPage() {
     totalMembers === 0
       ? 0
       : Math.round(allRows.reduce((sum, r) => sum + r.achievement, 0) / totalMembers);
-  const totalPlacements = asmTeam.reduce((sum, u) => sum + u.placed, 0);
-  const totalTarget = asmTeam.reduce((sum, u) => sum + u.target, 0);
+  const leafTeam = useMemo(() => getLeafFieldUsers(asmTeam), [asmTeam]);
+  const totalPlacements = leafTeam.reduce((sum, u) => {
+    let total = 0;
+    for (const mk of selectedMonths) {
+      total += getUserRollup(u, users, mk as TrackedMonthKey).placements;
+    }
+    return sum + total;
+  }, 0);
+  const totalTarget = leafTeam.reduce((sum, u) => {
+    let total = 0;
+    for (const mk of selectedMonths) {
+      total += getUserRollup(u, users, mk as TrackedMonthKey).target;
+    }
+    return sum + total;
+  }, 0);
 
   const columns: Column<AsmTeamRow>[] = [
     {
@@ -112,19 +145,19 @@ export function AsmTeamPage() {
     },
     {
       key: "target",
-      header: "Dec Target",
+      header: "Target",
       align: "right",
-      sortValue: (r) => r.user.target,
+      sortValue: (r) => r.target,
       className: "whitespace-nowrap tabular-nums",
-      cell: (r) => formatNumber(r.user.target),
+      cell: (r) => formatNumber(r.target),
     },
     {
       key: "placed",
-      header: "Dec Placements",
+      header: "Placements",
       align: "right",
-      sortValue: (r) => r.user.placed,
+      sortValue: (r) => r.placed,
       className: "whitespace-nowrap tabular-nums font-medium",
-      cell: (r) => formatNumber(r.user.placed),
+      cell: (r) => formatNumber(r.placed),
     },
     {
       key: "achievement",
@@ -161,39 +194,22 @@ export function AsmTeamPage() {
       className: "whitespace-nowrap font-semibold",
       cell: (r) => formatNumber(r.user.scoops),
     },
-    {
-      key: "actions",
-      header: "",
-      align: "right",
-      className: "whitespace-nowrap",
-      cell: (r) => (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Actions for ${r.user.name}`}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <MoreHorizontal aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => setSelectedMember(r.user)}>
-              View details
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ),
-    },
   ];
 
   return (
     <>
       <PageHeader
         title="Team Members"
-        description={`${activeAsm.name} · ${activeAsm.territory} (${activeAsm.region}) · Field team directory and performance`}
-      />
+        description={`${activeAsm.name} · ${activeAsm.territory} (${activeAsm.region}) · ${periodLabel}`}
+      >
+        <FilterSelect
+          label="Period"
+          value={periodFilter}
+          onChange={setPeriodValue}
+          options={periodOptions.map((o) => ({ value: o.value, label: o.label }))}
+          className="w-full sm:w-[215px]"
+        />
+      </PageHeader>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
@@ -215,21 +231,21 @@ export function AsmTeamPage() {
           tone="info"
           label="Average Target Achievement"
           value={`${avgAchievement}%`}
-          hint="December average across team"
+          hint={`${periodLabel} average across team`}
         />
         <KpiCard
           icon={Flag}
           tone="danger"
           label="Total Placements"
           value={formatNumber(totalPlacements)}
-          hint={`${percent(totalPlacements, totalTarget)}% of ${formatNumber(totalTarget)} Dec target`}
+          hint={`${percent(totalPlacements, totalTarget)}% of ${formatNumber(totalTarget)} target`}
         />
       </div>
 
       <SectionCard
         className="mt-6 [&_.overflow-x-auto]:pb-1 [&_.overflow-x-auto]:[scrollbar-width:thin]"
         title="Team performance directory"
-        description="Click any row or View details to inspect Scoop history and send a Nudge."
+        description={`Click any row to inspect Scoop history (${periodLabel}).`}
       >
         <DataTable
           data={filteredRows}

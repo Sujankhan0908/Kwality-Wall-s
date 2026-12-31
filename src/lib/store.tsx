@@ -15,6 +15,7 @@ import {
   computeMonthlyScoops,
   computeRedemptionCategories,
   computeRegionsFromUsers,
+  computeSeasonStatus,
   computeStonePerformance,
   computeUserScoopStats,
   computeWeeklyDecember,
@@ -23,7 +24,9 @@ import {
   type RedemptionCategoryPoint,
   type WeeklyPlacementPoint,
 } from "./metrics";
+import { scoopsToRupees } from "./format";
 import {
+  calculateTdsScoops,
   initialAchievementRatios,
   initialBroadcasts,
   initialFullSetBonuses,
@@ -42,6 +45,7 @@ import {
   initialStoneMilestones,
   initialUploads,
   initialUsers,
+  initialVoucherCodes,
   initialVoucherRedemptions,
   type AchievementRatio,
   type AsmNudge,
@@ -62,6 +66,7 @@ import {
   type StonePerformanceRow,
   type TeamUser,
   type UploadRecord,
+  type VoucherCode,
   type VoucherRedemption,
 } from "./mock-data";
 
@@ -87,6 +92,13 @@ interface Store {
   setMonthlyData: Setter<Record<string, MonthlyDataSummary>>;
   rewards: Reward[];
   setRewards: Setter<Reward[]>;
+  voucherCodes: VoucherCode[];
+  setVoucherCodes: Setter<VoucherCode[]>;
+  redeemVoucherReward: (params: {
+    userId: string;
+    rewardId: string;
+    redemptionDate?: string;
+  }) => { ok: true; redemption: VoucherRedemption } | { ok: false; error: string };
   rules: ScoopRule[];
   setRules: Setter<ScoopRule[]>;
   achievementRatios: AchievementRatio[];
@@ -119,7 +131,7 @@ interface Store {
   resetDemoData: () => void;
 }
 
-export const STORE_STORAGE_KEY = "scoop-club-store-state-v1";
+export const STORE_STORAGE_KEY = "scoop-club-store-state-v4";
 
 interface PersistedStoreState {
   baseRegions?: Region[];
@@ -127,6 +139,7 @@ interface PersistedStoreState {
   uploads?: UploadRecord[];
   monthlyData?: Record<string, MonthlyDataSummary>;
   rewards?: Reward[];
+  voucherCodes?: VoucherCode[];
   rules?: ScoopRule[];
   achievementRatios?: AchievementRatio[];
   stoneMilestones?: StoneMilestone[];
@@ -169,7 +182,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [monthlyData, setMonthlyData] = useState(
     () => initialPersisted?.monthlyData ?? initialMonthlyData,
   );
-  const [rewards, setRewards] = useState(() => initialPersisted?.rewards ?? initialRewards);
+  const [baseRewards, setRewards] = useState(() => initialPersisted?.rewards ?? initialRewards);
+  const [voucherCodes, setVoucherCodes] = useState(
+    () => initialPersisted?.voucherCodes ?? initialVoucherCodes,
+  );
   const [rules, setRules] = useState(() => initialPersisted?.rules ?? initialRules);
   const [achievementRatios, setAchievementRatios] = useState(
     () => initialPersisted?.achievementRatios ?? initialAchievementRatios,
@@ -178,7 +194,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     () => initialPersisted?.stoneMilestones ?? initialStoneMilestones,
   );
   const [fullSetBonuses] = useState(initialFullSetBonuses);
-  const [seasons, setSeasons] = useState(() => initialPersisted?.seasons ?? initialSeasons);
+  const [baseSeasons, setSeasons] = useState(() => initialPersisted?.seasons ?? initialSeasons);
   const [games, setGames] = useState(() => initialPersisted?.games ?? initialGames);
   const [voucherRedemptions, setVoucherRedemptions] = useState(
     () => initialPersisted?.voucherRedemptions ?? initialVoucherRedemptions,
@@ -210,11 +226,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         baseUsers,
         uploads,
         monthlyData,
-        rewards,
+        rewards: baseRewards,
+        voucherCodes,
         rules,
         achievementRatios,
         stoneMilestones,
-        seasons,
+        seasons: baseSeasons,
         games,
         voucherRedemptions,
         physicalGifts,
@@ -235,11 +252,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     baseUsers,
     uploads,
     monthlyData,
-    rewards,
+    baseRewards,
+    voucherCodes,
     rules,
     achievementRatios,
     stoneMilestones,
-    seasons,
+    baseSeasons,
     games,
     voucherRedemptions,
     physicalGifts,
@@ -261,6 +279,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setUploads(initialUploads);
     setMonthlyData(initialMonthlyData);
     setRewards(initialRewards);
+    setVoucherCodes(initialVoucherCodes);
     setRules(initialRules);
     setAchievementRatios(initialAchievementRatios);
     setStoneMilestones(initialStoneMilestones);
@@ -277,6 +296,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSettings(initialSettings);
   }, []);
 
+  const dataAsOfDate = useMemo(() => {
+    const latestUpload = uploads.find(
+      (u) => u.status !== "Failed" && /^\d{4}-\d{2}$/.test(u.monthKey),
+    );
+    return latestUpload
+      ? new Date(`${latestUpload.monthKey}-14T12:00:00`)
+      : new Date("2027-04-14T12:00:00");
+  }, [uploads]);
+
+  const seasons = useMemo(
+    () =>
+      baseSeasons.map((s) => ({
+        ...s,
+        status: computeSeasonStatus(s.months, dataAsOfDate),
+      })),
+    [baseSeasons, dataAsOfDate],
+  );
+
   const users = useMemo(() => {
     const stats = computeUserScoopStats(ledger);
     return baseUsers.map((u) => {
@@ -288,6 +325,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       };
     });
   }, [baseUsers, ledger]);
+
+  const rewards = useMemo(() => {
+    const unusedByReward = new Map<string, number>();
+    for (const vc of voucherCodes) {
+      if (vc.status === "Unused") {
+        unusedByReward.set(vc.rewardId, (unusedByReward.get(vc.rewardId) ?? 0) + 1);
+      }
+    }
+    return baseRewards.map((r) =>
+      r.category === "Voucher" ? { ...r, stock: unusedByReward.get(r.id) ?? 0 } : r,
+    );
+  }, [baseRewards, voucherCodes]);
 
   const regions = useMemo(
     () => computeRegionsFromUsers(baseRegions, users, ledger),
@@ -303,6 +352,103 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const stonePerformance = useMemo(
     () => computeStonePerformance(users, stoneMilestones, fullSetBonuses),
     [users, stoneMilestones, fullSetBonuses],
+  );
+
+  const redeemVoucherReward = useCallback(
+    (params: { userId: string; rewardId: string; redemptionDate?: string }) => {
+      const today = params.redemptionDate ?? new Date().toISOString().slice(0, 10);
+      const user = users.find((u) => u.id === params.userId);
+      const reward = rewards.find((r) => r.id === params.rewardId && r.category === "Voucher");
+      if (!user) return { ok: false as const, error: "Employee not found." };
+      if (!reward) return { ok: false as const, error: "Voucher reward not found." };
+      const nextCode = voucherCodes.find(
+        (vc) =>
+          vc.rewardId === reward.id &&
+          vc.status === "Unused" &&
+          (!vc.expiryDate || vc.expiryDate >= today),
+      );
+      if (!nextCode) {
+        return { ok: false as const, error: `No unused codes available for ${reward.name}.` };
+      }
+
+      const tdsScoops = calculateTdsScoops(reward.scoops, settings.tdsPercent);
+      const totalScoopsDeducted = reward.scoops + tdsScoops;
+      const redemptionId = `VCH-${Date.now().toString().slice(-4)}-${voucherRedemptions.length + 1}`;
+      const valueInr = scoopsToRupees(reward.scoops, settings.scoopsPerRupee);
+
+      const newRedemption: VoucherRedemption = {
+        id: redemptionId,
+        userId: user.id,
+        userName: user.name,
+        empCode: user.empCode,
+        voucherName: reward.name,
+        voucherValueInr: valueInr,
+        baseScoops: reward.scoops,
+        tdsScoops,
+        totalScoopsDeducted,
+        voucherCode: nextCode.code,
+        redemptionDate: today,
+      };
+
+      setVoucherCodes((prev) =>
+        prev.map((vc) =>
+          vc.id === nextCode.id
+            ? { ...vc, status: "Used", usedByRedemptionId: redemptionId, usedAt: today }
+            : vc,
+        ),
+      );
+      setVoucherRedemptions((prev) => [newRedemption, ...prev]);
+      setRewards((prev) =>
+        prev.map((r) =>
+          r.id === reward.id ? { ...r, redeemed: r.redeemed + 1, updatedAt: today } : r,
+        ),
+      );
+      setLedger((prev) => [
+        {
+          id: `LDG-${Date.now().toString().slice(-4)}-R`,
+          userId: user.id,
+          user: user.name,
+          empCode: user.empCode,
+          role: user.role,
+          region: user.region,
+          date: today,
+          type: "Redemption",
+          description: `Redeemed ${reward.name}`,
+          reference: redemptionId,
+          scoops: -reward.scoops,
+          status: "Completed",
+        },
+        ...(tdsScoops > 0
+          ? [
+              {
+                id: `LDG-${Date.now().toString().slice(-4)}-T`,
+                userId: user.id,
+                user: user.name,
+                empCode: user.empCode,
+                role: user.role,
+                region: user.region,
+                date: today,
+                type: "TDS" as const,
+                description: `${settings.tdsPercent}% TDS on ${reward.name}`,
+                reference: `TDS-${redemptionId}`,
+                scoops: -tdsScoops,
+                status: "Completed" as const,
+              },
+            ]
+          : []),
+        ...prev,
+      ]);
+
+      return { ok: true as const, redemption: newRedemption };
+    },
+    [
+      users,
+      rewards,
+      voucherCodes,
+      settings.tdsPercent,
+      settings.scoopsPerRupee,
+      voucherRedemptions.length,
+    ],
   );
 
   const value = useMemo<Store>(
@@ -322,6 +468,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setMonthlyData,
       rewards,
       setRewards,
+      voucherCodes,
+      setVoucherCodes,
+      redeemVoucherReward,
       rules,
       setRules,
       achievementRatios,
@@ -364,6 +513,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       uploads,
       monthlyData,
       rewards,
+      voucherCodes,
+      redeemVoucherReward,
       rules,
       achievementRatios,
       stoneMilestones,

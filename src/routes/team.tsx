@@ -7,7 +7,9 @@ const searchSchema = z.object({
   q: z.string().optional(),
   role: z.string().optional(),
   region: z.string().optional(),
+  asm: z.string().optional(),
   status: z.string().optional(),
+  period: z.string().optional(),
 });
 
 export const Route = createFileRoute("/team")({

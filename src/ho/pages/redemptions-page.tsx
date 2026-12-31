@@ -27,7 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatNumber } from "@/lib/format";
+import { formatDisplayDate, formatNumber, maskVoucherCode } from "@/lib/format";
 import {
   calculateTdsScoops,
   GIFT_STATUSES,
@@ -38,8 +38,7 @@ import {
 import { useStore } from "@/lib/store";
 
 const title = "Redemptions";
-const description =
-  "Manage voucher issues, physical gift fulfillment, tracking numbers, and TDS deductions.";
+const description = "Voucher issue log, physical gift orders, tracking numbers and TDS.";
 
 const giftStatusTone: Record<GiftStatus, Tone> = {
   Placed: "neutral",
@@ -210,16 +209,17 @@ export function RedemptionsPage() {
     {
       key: "code",
       header: "Voucher Code",
-      sortValue: (r) => r.voucherCode,
+      sortValue: (r) => maskVoucherCode(r.voucherCode),
+      exportValue: (r) => maskVoucherCode(r.voucherCode),
       className: "font-mono text-xs",
-      cell: (r) => r.voucherCode,
+      cell: (r) => maskVoucherCode(r.voucherCode),
     },
     {
       key: "date",
       header: "Redemption Date",
       sortValue: (r) => r.redemptionDate,
       className: "whitespace-nowrap",
-      cell: (r) => r.redemptionDate,
+      cell: (r) => formatDisplayDate(r.redemptionDate),
     },
   ];
 
@@ -276,7 +276,7 @@ export function RedemptionsPage() {
       header: "Date",
       sortValue: (r) => r.redemptionDate,
       className: "whitespace-nowrap",
-      cell: (r) => r.redemptionDate,
+      cell: (r) => formatDisplayDate(r.redemptionDate),
     },
     {
       key: "actions",
@@ -347,13 +347,15 @@ export function RedemptionsPage() {
         <TabsContent value="vouchers" className="mt-3">
           <SectionCard
             title="Voucher Redemption Issue Log"
-            description="Digital vouchers with base Scoops, TDS deduction, and issued voucher codes."
+            description="Digital vouchers with base Scoops, TDS deduction, and masked voucher codes."
           >
             <DataTable
               data={voucherRows}
               columns={voucherColumns}
               rowKey={(r) => r.id}
-              searchText={(r) => `${r.userName} ${r.empCode} ${r.voucherName} ${r.voucherCode}`}
+              searchText={(r) =>
+                `${r.userName} ${r.empCode} ${r.voucherName} ${maskVoucherCode(r.voucherCode)}`
+              }
               searchPlaceholder="Search user, code or voucher"
               exportName="voucher-redemptions"
               emptyMessage="No voucher redemptions recorded."

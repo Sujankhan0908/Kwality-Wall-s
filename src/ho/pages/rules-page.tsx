@@ -38,7 +38,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatNumber, formatScoopRate, scoopsToRupees } from "@/lib/format";
+import { formatDisplayDate, formatNumber, formatScoopRate, scoopsToRupees } from "@/lib/format";
 import {
   STONE_LEVELS,
   type AchievementRatio,
@@ -55,35 +55,22 @@ const description =
 function tomorrowDates(): { iso: string; display: string } {
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
+  const iso = tomorrow.toISOString().slice(0, 10);
   return {
-    iso: tomorrow.toISOString().slice(0, 10),
-    display: tomorrow.toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    }),
+    iso,
+    display: formatDisplayDate(iso),
   };
 }
 
 function nowStamp(): string {
   const now = new Date();
-  const datePart = now.toLocaleDateString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  const datePart = formatDisplayDate(now.toISOString().slice(0, 10));
   const timePart = now.toLocaleTimeString("en-IN", {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
   });
   return `${datePart}, ${timePart}`;
-}
-
-function formatDisplayDate(isoDate: string): string {
-  const parsed = new Date(`${isoDate}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) return isoDate;
-  return parsed.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 }
 
 interface MilestoneDraft {

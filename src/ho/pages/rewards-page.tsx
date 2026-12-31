@@ -1,6 +1,8 @@
 import {
   CheckCircle2,
+  Download,
   Eye,
+  FileSpreadsheet,
   Gift,
   MoreHorizontal,
   PauseCircle,
@@ -8,8 +10,10 @@ import {
   Plus,
   Power,
   TrendingUp,
+  Upload,
+  X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { toast } from "sonner";
 
 import { DataTable, type Column } from "@/shared/components/data-table";
@@ -55,7 +59,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { formatNumber, formatScoopRate, percent, scoopsToRupees } from "@/lib/format";
+import { downloadCsv } from "@/lib/export";
+import {
+  formatDisplayDate,
+  formatNumber,
+  formatScoopRate,
+  maskVoucherCode,
+  percent,
+  scoopsToRupees,
+} from "@/lib/format";
 import {
   REWARD_CATEGORIES,
   type Reward,
@@ -63,6 +75,16 @@ import {
   type RewardStatus,
 } from "@/lib/mock-data";
 import { useStore } from "@/lib/store";
+import {
+  applyParsedRewardsUpload,
+  applyParsedVoucherCodesUpload,
+  downloadRewardsTemplate,
+  downloadVoucherCodesTemplate,
+  parseRewardsUploadBuffer,
+  parseVoucherCodesUploadBuffer,
+  type RewardsUploadParseResult,
+  type VoucherCodesUploadParseResult,
+} from "@/lib/upload-parser";
 import { cn } from "@/lib/utils";
 
 const title = "Rewards Catalogue";
@@ -73,14 +95,43 @@ const statusTone: Record<RewardStatus, Tone> = {
   Inactive: "neutral",
 };
 
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const ALLOWED_EXTENSIONS = [".csv", ".xlsx", ".xls"] as const;
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function formatDisplayDate(isoDate: string): string {
-  const parsed = new Date(`${isoDate}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) return isoDate;
-  return parsed.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+function validateUploadFile(file: File): string | null {
+  const lower = file.name.toLowerCase();
+  if (!ALLOWED_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
+    return "Unsupported file format. Please upload a .csv, .xlsx, or .xls file.";
+  }
+  if (file.size <= 0) {
+    return "The selected file is empty. Please choose a valid data file.";
+  }
+  if (file.size > MAX_FILE_BYTES) {
+    return "File exceeds the 25 MB size limit. Please split the file and try again.";
+  }
+  return null;
+}
+
+function formatNowLabel(): string {
+  const now = new Date();
+  const weekday = now.toLocaleDateString("en-IN", { weekday: "short" });
+  const datePart = formatDisplayDate(now.toISOString().slice(0, 10));
+  const time = now.toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  return `${weekday}, ${datePart}, ${time}`;
+}
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
 }
 
 function generateRewardId(existing: Reward[]): string {
@@ -105,7 +156,8 @@ interface RewardDraft {
 }
 
 export function RewardsPage() {
-  const { rewards, setRewards, settings } = useStore();
+  const { rewards, setRewards, voucherCodes, setVoucherCodes, settings, setSettings, setUploads } =
+    useStore();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
@@ -115,6 +167,35 @@ export function RewardsPage() {
   const [draft, setDraft] = useState<RewardDraft | null>(null);
   const [draftError, setDraftError] = useState<string | null>(null);
   const [statusConfirmReward, setStatusConfirmReward] = useState<Reward | null>(null);
+
+  const [codeUploadReward, setCodeUploadReward] = useState<Reward | null>(null);
+  const [codeUploadStep, setCodeUploadStep] = useState<1 | 2 | 3>(1);
+  const [codeFile, setCodeFile] = useState<File | null>(null);
+  const [codeParseResult, setCodeParseResult] = useState<VoucherCodesUploadParseResult | null>(
+    null,
+  );
+  const [codeFileError, setCodeFileError] = useState<string | null>(null);
+  const [codeDragging, setCodeDragging] = useState(false);
+  const [codeImportSummary, setCodeImportSummary] = useState<{
+    added: number;
+    skipped: number;
+    fileName: string;
+  } | null>(null);
+  const codeFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadStep, setUploadStep] = useState<1 | 2 | 3>(1);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [parseResult, setParseResult] = useState<RewardsUploadParseResult | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [importSummary, setImportSummary] = useState<{
+    added: number;
+    updated: number;
+    skipped: number;
+    fileName: string;
+  } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const totalRewards = rewards.length;
   const activeRewards = rewards.filter((r) => r.status === "Active").length;
@@ -141,6 +222,239 @@ export function RewardsPage() {
 
   const detailReward = rewards.find((r) => r.id === detailId) ?? null;
 
+  const detailVoucherStats = useMemo(() => {
+    if (!detailReward || detailReward.category !== "Voucher") return null;
+    const today = todayIso();
+    const in30DaysDate = new Date(`${today}T00:00:00Z`);
+    in30DaysDate.setUTCDate(in30DaysDate.getUTCDate() + 30);
+    const in30DaysIso = in30DaysDate.toISOString().slice(0, 10);
+
+    const matching = voucherCodes.filter((vc) => vc.rewardId === detailReward.id);
+    const used = matching.filter((vc) => vc.status === "Used").length;
+    const unusedList = matching.filter((vc) => vc.status === "Unused");
+    const expiringIn30 = unusedList.filter(
+      (vc) => vc.expiryDate !== null && vc.expiryDate >= today && vc.expiryDate <= in30DaysIso,
+    ).length;
+    const lastTen = [...matching].slice(-10).reverse();
+    return {
+      loaded: matching.length,
+      used,
+      unused: unusedList.length,
+      expiringIn30,
+      lastTen,
+    };
+  }, [detailReward, voucherCodes]);
+
+  const resetCodeUploadDialog = () => {
+    setCodeUploadStep(1);
+    setCodeFile(null);
+    setCodeParseResult(null);
+    setCodeFileError(null);
+    setCodeDragging(false);
+    setCodeImportSummary(null);
+    if (codeFileInputRef.current) codeFileInputRef.current.value = "";
+  };
+
+  const handleOpenCodeUpload = (reward: Reward) => {
+    resetCodeUploadDialog();
+    setCodeUploadReward(reward);
+  };
+
+  const handleSelectCodeFile = async (file: File | null) => {
+    if (!file) return;
+    const error = validateUploadFile(file);
+    if (error) {
+      setCodeFile(null);
+      setCodeParseResult(null);
+      setCodeFileError(error);
+      if (codeFileInputRef.current) codeFileInputRef.current.value = "";
+      toast.error(error);
+      return;
+    }
+    setCodeFileError(null);
+    setCodeFile(file);
+    try {
+      const buffer = await file.arrayBuffer();
+      const parsed = parseVoucherCodesUploadBuffer(buffer, voucherCodes);
+      setCodeParseResult(parsed);
+      if (parsed.missingColumns.length > 0) {
+        setCodeFileError(`Missing required columns: ${parsed.missingColumns.join(", ")}`);
+      }
+      setCodeUploadStep(2);
+    } catch {
+      setCodeParseResult(null);
+      setCodeFileError(
+        "Could not read this file. Please ensure it is a valid .xlsx, .xls, or .csv.",
+      );
+    }
+  };
+
+  const downloadCodeErrorReport = () => {
+    if (!codeParseResult || codeParseResult.errors.length === 0) return;
+    downloadCsv(
+      `voucher-code-errors-${Date.now()}`,
+      ["Row", "Field", "Error", "Suggestion"],
+      codeParseResult.errors.map((err) => [err.row, err.field, err.description, err.suggestion]),
+    );
+    toast.success("Error report downloaded.");
+  };
+
+  const handleConfirmCodeImport = () => {
+    if (!codeFile || !codeParseResult || !codeUploadReward) return;
+    const stamp = formatNowLabel();
+    const { nextVoucherCodes, uploadRecord, addedCount } = applyParsedVoucherCodesUpload({
+      parseResult: codeParseResult,
+      reward: codeUploadReward,
+      fileName: codeFile.name,
+      fileSizeLabel: formatFileSize(codeFile.size),
+      uploadedBy: settings.adminName,
+      dateLabel: stamp,
+      voucherCodes,
+    });
+
+    setVoucherCodes(nextVoucherCodes);
+    setUploads((prev) => [uploadRecord, ...prev]);
+
+    const skippedCount = Math.max(0, codeParseResult.totalRows - codeParseResult.validRows.length);
+    setSettings((prev) => ({
+      ...prev,
+      lastConfigUpdate: stamp,
+      auditLog: [
+        {
+          id: `CFG-${105 + prev.auditLog.length}`,
+          action: `Uploaded ${formatNumber(addedCount)} voucher code(s) for ${codeUploadReward.name} from ${codeFile.name}`,
+          section: "Rewards Catalogue",
+          actor: prev.adminName,
+          timestamp: stamp,
+        },
+        ...prev.auditLog,
+      ].slice(0, 12),
+    }));
+
+    setCodeImportSummary({
+      added: addedCount,
+      skipped: skippedCount,
+      fileName: codeFile.name,
+    });
+    setCodeUploadStep(3);
+    toast.success(`${formatNumber(addedCount)} codes added`);
+  };
+
+  const resetUploadDialog = () => {
+    setUploadStep(1);
+    setSelectedFile(null);
+    setParseResult(null);
+    setFileError(null);
+    setIsDragging(false);
+    setImportSummary(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handleOpenUpload = () => {
+    resetUploadDialog();
+    setUploadOpen(true);
+  };
+
+  const handleSelectFile = async (file: File | null) => {
+    if (!file) return;
+    const error = validateUploadFile(file);
+    if (error) {
+      setSelectedFile(null);
+      setParseResult(null);
+      setFileError(error);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      toast.error(error);
+      return;
+    }
+    setFileError(null);
+    setSelectedFile(file);
+    try {
+      const buffer = await file.arrayBuffer();
+      const parsed = parseRewardsUploadBuffer(buffer, rewards);
+      setParseResult(parsed);
+      if (parsed.missingColumns.length > 0) {
+        setFileError(`Missing required columns: ${parsed.missingColumns.join(", ")}`);
+      }
+      setUploadStep(2);
+    } catch {
+      setParseResult(null);
+      setFileError("Could not read this file. Please ensure it is a valid .xlsx, .xls, or .csv.");
+    }
+  };
+
+  const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0] ?? null;
+    void handleSelectFile(file);
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setIsDragging(false);
+    const file = event.dataTransfer.files?.[0] ?? null;
+    void handleSelectFile(file);
+  };
+
+  const downloadErrorReport = () => {
+    if (!parseResult || parseResult.errors.length === 0) return;
+    downloadCsv(
+      `rewards-upload-errors-${Date.now()}`,
+      ["Row", "Field", "Error", "Suggestion"],
+      parseResult.errors.map((err) => [err.row, err.field, err.description, err.suggestion]),
+    );
+    toast.success("Error report downloaded.");
+  };
+
+  const handleConfirmImport = () => {
+    if (!selectedFile || !parseResult) return;
+    const stamp = formatNowLabel();
+    const { nextRewards, uploadRecord, addedCount, updatedCount } = applyParsedRewardsUpload({
+      parseResult,
+      fileName: selectedFile.name,
+      fileSizeLabel: formatFileSize(selectedFile.size),
+      uploadedBy: settings.adminName,
+      dateLabel: stamp,
+      rewards,
+    });
+
+    setRewards(nextRewards);
+    setUploads((prev) => [uploadRecord, ...prev]);
+
+    const skippedCount = Math.max(0, parseResult.totalRows - parseResult.validRows.length);
+    setSettings((prev) => ({
+      ...prev,
+      lastConfigUpdate: stamp,
+      auditLog: [
+        {
+          id: `CFG-${105 + prev.auditLog.length}`,
+          action: `Uploaded rewards from ${selectedFile.name}: ${addedCount} added, ${updatedCount} updated, ${parseResult.errors.length} error(s)`,
+          section: "Rewards Catalogue",
+          actor: prev.adminName,
+          timestamp: stamp,
+        },
+        ...prev.auditLog,
+      ].slice(0, 12),
+    }));
+
+    setImportSummary({
+      added: addedCount,
+      updated: updatedCount,
+      skipped: skippedCount,
+      fileName: selectedFile.name,
+    });
+    setUploadStep(3);
+    toast.success(`${addedCount} added, ${updatedCount} updated, ${skippedCount} skipped`);
+  };
+
   const openAddDialog = () => {
     setDraftError(null);
     setDraft({
@@ -149,7 +463,7 @@ export function RewardsPage() {
       id: generateRewardId(rewards),
       name: "",
       description: "",
-      category: "Vouchers",
+      category: "Voucher",
       scoops: "",
       stock: "",
       status: "Active",
@@ -199,7 +513,8 @@ export function RewardsPage() {
       setDraftError("Scoops price must be greater than zero.");
       return;
     }
-    if (!Number.isFinite(stockNum) || stockNum < 0 || draft.stock.trim() === "") {
+    const isVoucher = draft.category === "Voucher";
+    if (!isVoucher && (!Number.isFinite(stockNum) || stockNum < 0 || draft.stock.trim() === "")) {
       setDraftError("Available quantity cannot be negative.");
       return;
     }
@@ -213,7 +528,7 @@ export function RewardsPage() {
         description: trimmedDesc,
         category: draft.category,
         scoops: scoopsNum,
-        stock: stockNum,
+        stock: isVoucher ? 0 : stockNum,
         redeemed: 0,
         status: draft.status,
         imageUrl: "",
@@ -233,7 +548,7 @@ export function RewardsPage() {
                 description: trimmedDesc,
                 category: draft.category,
                 scoops: scoopsNum,
-                stock: stockNum,
+                stock: isVoucher ? r.stock : stockNum,
                 status: draft.status,
                 updatedAt: today,
               }
@@ -284,7 +599,7 @@ export function RewardsPage() {
     },
     {
       key: "category",
-      header: "Category",
+      header: "Type",
       sortValue: (r) => r.category,
       className: "whitespace-nowrap",
       cell: (r) => (
@@ -315,25 +630,33 @@ export function RewardsPage() {
       sortValue: (r) => r.stock,
       className: "whitespace-nowrap",
       cell: (r) => {
+        const isVoucher = r.category === "Voucher";
         const outOfStock = r.stock === 0;
-        const lowStock = r.stock > 0 && r.stock <= 25;
+        const lowCodes = isVoucher && r.stock < 50;
+        const lowGiftStock = !isVoucher && r.stock > 0 && r.stock <= 25;
         return (
-          <div>
+          <div className="flex flex-col items-end gap-0.5">
             <p
               className={cn(
                 "font-semibold tabular-nums",
                 outOfStock && "text-primary",
-                lowStock && "text-warning",
+                (lowCodes || lowGiftStock) && !outOfStock && "text-warning",
               )}
             >
               {formatNumber(r.stock)}
             </p>
-            {outOfStock ? (
+            {lowCodes ? (
+              <StatusBadge tone="warning" dot={false}>
+                Low codes
+              </StatusBadge>
+            ) : outOfStock ? (
               <p className="text-[11px] font-medium text-primary">Out of stock</p>
-            ) : lowStock ? (
-              <p className="text-[11px] font-medium text-warning">Low stock</p>
+            ) : lowGiftStock ? (
+              <p className="text-[11px] font-medium text-warning">Low stock · units</p>
             ) : (
-              <p className="text-[11px] text-muted-foreground">Available</p>
+              <p className="text-[11px] text-muted-foreground">
+                {isVoucher ? "Codes available" : "Units in stock"}
+              </p>
             )}
           </div>
         );
@@ -388,6 +711,12 @@ export function RewardsPage() {
                 <Pencil aria-hidden="true" />
                 Edit Reward
               </DropdownMenuItem>
+              {r.category === "Voucher" ? (
+                <DropdownMenuItem onSelect={() => handleOpenCodeUpload(r)}>
+                  <Upload aria-hidden="true" />
+                  Upload codes
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => setStatusConfirmReward(r)}>
                 <Power aria-hidden="true" />
@@ -403,6 +732,10 @@ export function RewardsPage() {
   return (
     <>
       <PageHeader title={title} description={subtitle}>
+        <Button variant="outline" onClick={handleOpenUpload} className="w-full sm:w-auto">
+          <Upload aria-hidden="true" />
+          Upload rewards
+        </Button>
         <Button onClick={openAddDialog} className="w-full sm:w-auto">
           <Plus aria-hidden="true" />
           Add New Reward
@@ -415,7 +748,7 @@ export function RewardsPage() {
           tone="neutral"
           label="Total Rewards"
           value={formatNumber(totalRewards)}
-          hint={`Across ${REWARD_CATEGORIES.length} catalogue categories`}
+          hint={`Across ${REWARD_CATEGORIES.length} reward types`}
         />
         <KpiCard
           icon={CheckCircle2}
@@ -460,11 +793,11 @@ export function RewardsPage() {
           toolbar={
             <>
               <FilterSelect
-                label="Category"
+                label="Type"
                 value={categoryFilter}
                 onChange={setCategoryFilter}
                 options={[
-                  { value: "all", label: "All categories" },
+                  { value: "all", label: "All types" },
                   ...REWARD_CATEGORIES.map((c) => ({ value: c, label: c })),
                 ]}
                 className="w-full sm:w-[165px]"
@@ -534,7 +867,7 @@ export function RewardsPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="reward-category">Category</Label>
+                  <Label htmlFor="reward-category">Type</Label>
                   <Select
                     value={draft.category}
                     onValueChange={(value) =>
@@ -593,19 +926,31 @@ export function RewardsPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="reward-stock">Availability (Stock)</Label>
-                  <Input
-                    id="reward-stock"
-                    type="number"
-                    min={0}
-                    step={1}
-                    value={draft.stock}
-                    onChange={(e) => {
-                      setDraft({ ...draft, stock: e.target.value });
-                      setDraftError(null);
-                    }}
-                    placeholder="100"
-                  />
+                  <Label htmlFor="reward-stock">
+                    {draft.category === "Voucher" ? "Codes Available" : "Stock (Units)"}
+                  </Label>
+                  {draft.category === "Voucher" ? (
+                    <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                      Calculated from uploaded unused codes (
+                      <span className="font-semibold text-foreground tabular-nums">
+                        {draft.mode === "edit" ? formatNumber(Number(draft.stock) || 0) : 0}
+                      </span>{" "}
+                      unused)
+                    </div>
+                  ) : (
+                    <Input
+                      id="reward-stock"
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={draft.stock}
+                      onChange={(e) => {
+                        setDraft({ ...draft, stock: e.target.value });
+                        setDraftError(null);
+                      }}
+                      placeholder="100"
+                    />
+                  )}
                 </div>
 
                 <div className="space-y-2 sm:col-span-2">
@@ -660,6 +1005,11 @@ export function RewardsPage() {
                   <StatusBadge tone={statusTone[detailReward.status]}>
                     {detailReward.status}
                   </StatusBadge>
+                  {detailReward.category === "Voucher" && detailReward.stock < 50 ? (
+                    <StatusBadge tone="warning" dot={false}>
+                      Low codes
+                    </StatusBadge>
+                  ) : null}
                 </div>
                 <DialogDescription>
                   <span className="font-mono font-semibold">{detailReward.id}</span> ·{" "}
@@ -692,7 +1042,7 @@ export function RewardsPage() {
                   >
                     {detailReward.stock === 0
                       ? "Out of stock"
-                      : `${formatNumber(detailReward.stock)} available`}
+                      : `${formatNumber(detailReward.stock)} ${detailReward.category === "Voucher" ? "codes available" : "units"}`}
                   </dd>
                 </div>
                 <div className="rounded-lg border p-3">
@@ -708,7 +1058,533 @@ export function RewardsPage() {
                   </dd>
                 </div>
               </dl>
+
+              {detailVoucherStats ? (
+                <div className="mt-4 space-y-3 border-t pt-4">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Voucher Code Inventory
+                    </h4>
+                  </div>
+
+                  <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <div className="rounded-lg border p-2.5 text-center">
+                      <dt className="text-[11px] text-muted-foreground">Loaded</dt>
+                      <dd className="mt-0.5 text-sm font-bold tabular-nums">
+                        {formatNumber(detailVoucherStats.loaded)}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg border p-2.5 text-center">
+                      <dt className="text-[11px] text-muted-foreground">Used</dt>
+                      <dd className="mt-0.5 text-sm font-bold tabular-nums">
+                        {formatNumber(detailVoucherStats.used)}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg border p-2.5 text-center">
+                      <dt className="text-[11px] text-muted-foreground">Unused</dt>
+                      <dd className="mt-0.5 text-sm font-bold tabular-nums text-success">
+                        {formatNumber(detailVoucherStats.unused)}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg border p-2.5 text-center">
+                      <dt className="text-[11px] text-muted-foreground">Expiring (30d)</dt>
+                      <dd className="mt-0.5 text-sm font-bold tabular-nums text-warning">
+                        {formatNumber(detailVoucherStats.expiringIn30)}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {detailVoucherStats.lastTen.length > 0 ? (
+                    <div className="rounded-lg border">
+                      <div className="border-b bg-muted/40 px-3 py-1.5 text-[11px] font-semibold text-muted-foreground">
+                        Last {detailVoucherStats.lastTen.length} codes (masked)
+                      </div>
+                      <ul className="divide-y text-xs">
+                        {detailVoucherStats.lastTen.map((vc) => (
+                          <li
+                            key={vc.id}
+                            className="flex items-center justify-between gap-2 px-3 py-1.5"
+                          >
+                            <span className="font-mono font-medium">
+                              {maskVoucherCode(vc.code)}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              {vc.expiryDate ? (
+                                <span className="text-[11px] text-muted-foreground">
+                                  Exp {formatDisplayDate(vc.expiryDate)}
+                                </span>
+                              ) : null}
+                              <StatusBadge
+                                tone={vc.status === "Unused" ? "success" : "neutral"}
+                                dot={false}
+                              >
+                                {vc.status}
+                              </StatusBadge>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">No voucher codes uploaded yet.</p>
+                  )}
+
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => handleOpenCodeUpload(detailReward)}
+                    >
+                      <Upload aria-hidden="true" />
+                      Upload codes
+                    </Button>
+                  </DialogFooter>
+                </div>
+              ) : null}
             </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {/* Upload Voucher Codes Dialog */}
+      <Dialog
+        open={Boolean(codeUploadReward)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setCodeUploadReward(null);
+            resetCodeUploadDialog();
+          }
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              Upload codes{codeUploadReward ? ` — ${codeUploadReward.name}` : ""}
+            </DialogTitle>
+            <DialogDescription>
+              Step {codeUploadStep} of 3 ·{" "}
+              {codeUploadStep === 1
+                ? "Choose a .csv, .xlsx, or .xls file."
+                : codeUploadStep === 2
+                  ? "Review validation preview before importing."
+                  : "Import summary."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {codeUploadStep === 1 ? (
+            <div className="space-y-4 py-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>Columns: code (required), expiry date (optional)</span>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0 text-xs"
+                  onClick={() => downloadVoucherCodesTemplate()}
+                >
+                  <Download className="mr-1 size-3.5" aria-hidden="true" />
+                  Download template
+                </Button>
+              </div>
+
+              <div
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setCodeDragging(true);
+                }}
+                onDragLeave={(event) => {
+                  event.preventDefault();
+                  setCodeDragging(false);
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setCodeDragging(false);
+                  const file = event.dataTransfer.files?.[0] ?? null;
+                  void handleSelectCodeFile(file);
+                }}
+                className={cn(
+                  "flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition-colors",
+                  codeDragging
+                    ? "border-primary bg-primary-soft/40"
+                    : "border-muted-foreground/25 bg-muted/20",
+                )}
+              >
+                <FileSpreadsheet className="size-9 text-primary" aria-hidden="true" />
+                <p className="mt-3 text-sm font-semibold">
+                  Drag &amp; drop your CSV or Excel file here
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Supports .csv, .xlsx, .xls up to 25 MB
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-4"
+                  onClick={() => codeFileInputRef.current?.click()}
+                >
+                  Browse Files
+                </Button>
+                <input
+                  ref={codeFileInputRef}
+                  type="file"
+                  accept=".csv,.xlsx,.xls"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] ?? null;
+                    void handleSelectCodeFile(file);
+                  }}
+                  className="hidden"
+                  aria-label="Choose voucher codes upload file"
+                />
+              </div>
+
+              {codeFileError ? (
+                <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+                  {codeFileError}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {codeUploadStep === 2 && codeParseResult && codeFile ? (
+            <div className="space-y-4 py-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs">
+                <div className="flex items-center gap-2 font-medium">
+                  <FileSpreadsheet className="size-4 text-primary" aria-hidden="true" />
+                  <span>{codeFile.name}</span>
+                  <span className="text-muted-foreground">({formatFileSize(codeFile.size)})</span>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={resetCodeUploadDialog}
+                >
+                  <X className="mr-1 size-3.5" aria-hidden="true" />
+                  Change file
+                </Button>
+              </div>
+
+              {codeFileError ? (
+                <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+                  {codeFileError}
+                </p>
+              ) : null}
+
+              <div className="grid grid-cols-3 gap-2.5">
+                {[
+                  { label: "Total rows", value: codeParseResult.totalRows },
+                  { label: "Valid codes", value: codeParseResult.validRows.length },
+                  { label: "Errors", value: codeParseResult.errors.length },
+                ].map((stat) => (
+                  <div key={stat.label} className="rounded-lg border p-2.5 text-center">
+                    <p className="text-[11px] font-medium text-muted-foreground">{stat.label}</p>
+                    <p className="mt-0.5 text-lg font-bold tabular-nums">
+                      {formatNumber(stat.value)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              {codeParseResult.previewRows.length > 0 ? (
+                <div className="max-h-60 overflow-y-auto rounded-lg border">
+                  <table className="w-full text-xs">
+                    <thead className="sticky top-0 border-b bg-muted">
+                      <tr>
+                        <th className="px-3 py-2 text-left font-semibold">Row</th>
+                        <th className="px-3 py-2 text-left font-semibold">Code (masked)</th>
+                        <th className="px-3 py-2 text-left font-semibold">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {codeParseResult.previewRows.slice(0, 50).map((row) => (
+                        <tr key={row.rowNumber}>
+                          <td className="px-3 py-2 tabular-nums text-muted-foreground">
+                            {row.rowNumber}
+                          </td>
+                          <td className="px-3 py-2 font-mono font-medium">{row.summary}</td>
+                          <td className="px-3 py-2">
+                            {row.valid ? (
+                              <StatusBadge tone="success">Valid</StatusBadge>
+                            ) : (
+                              <span className="text-destructive">{row.error}</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+
+              <DialogFooter className="flex-wrap gap-2 sm:justify-between">
+                <div className="flex gap-2">
+                  <Button type="button" variant="outline" onClick={() => setCodeUploadStep(1)}>
+                    Back
+                  </Button>
+                  {codeParseResult.errors.length > 0 ? (
+                    <Button type="button" variant="outline" onClick={downloadCodeErrorReport}>
+                      <Download aria-hidden="true" />
+                      Download error report
+                    </Button>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  disabled={codeParseResult.validRows.length === 0}
+                  onClick={handleConfirmCodeImport}
+                >
+                  Confirm &amp; Import ({formatNumber(codeParseResult.validRows.length)})
+                </Button>
+              </DialogFooter>
+            </div>
+          ) : null}
+
+          {codeUploadStep === 3 && codeImportSummary ? (
+            <div className="space-y-4 py-2">
+              <div className="flex items-start gap-3 rounded-xl border bg-success-soft p-4 text-success">
+                <CheckCircle2 className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+                <div>
+                  <p className="text-sm font-bold">
+                    {formatNumber(codeImportSummary.added)} codes added
+                  </p>
+                  <p className="mt-0.5 text-xs">
+                    {codeImportSummary.skipped > 0
+                      ? `${formatNumber(codeImportSummary.skipped)} skipped · `
+                      : ""}
+                    Imported from {codeImportSummary.fileName} and logged to Data Uploads &amp;
+                    Settings audit log.
+                  </p>
+                </div>
+              </div>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setCodeUploadReward(null);
+                    resetCodeUploadDialog();
+                  }}
+                >
+                  Done
+                </Button>
+              </DialogFooter>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk Upload Rewards Dialog */}
+      <Dialog
+        open={uploadOpen}
+        onOpenChange={(open) => {
+          setUploadOpen(open);
+          if (!open) resetUploadDialog();
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Upload rewards</DialogTitle>
+            <DialogDescription>
+              Step {uploadStep} of 3 ·{" "}
+              {uploadStep === 1
+                ? "Choose a .csv, .xlsx, or .xls file."
+                : uploadStep === 2
+                  ? "Review validation preview before importing."
+                  : "Import summary."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {uploadStep === 1 ? (
+            <div className="space-y-4 py-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>
+                  Columns: reward ID (optional), name, description, type, Scoops price, stock,
+                  status
+                </span>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0 text-xs"
+                  onClick={() => downloadRewardsTemplate()}
+                >
+                  <Download className="mr-1 size-3.5" aria-hidden="true" />
+                  Download template
+                </Button>
+              </div>
+
+              <div
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                className={cn(
+                  "flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition-colors",
+                  isDragging
+                    ? "border-primary bg-primary-soft/40"
+                    : "border-muted-foreground/25 bg-muted/20",
+                )}
+              >
+                <FileSpreadsheet className="size-9 text-primary" aria-hidden="true" />
+                <p className="mt-3 text-sm font-semibold">
+                  Drag &amp; drop your CSV or Excel file here
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Supports .csv, .xlsx, .xls up to 25 MB
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-4"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Browse Files
+                </Button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,.xlsx,.xls"
+                  onChange={handleFileInputChange}
+                  className="hidden"
+                  aria-label="Choose rewards upload file"
+                />
+              </div>
+
+              {fileError ? (
+                <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+                  {fileError}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {uploadStep === 2 && parseResult && selectedFile ? (
+            <div className="space-y-4 py-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs">
+                <div className="flex items-center gap-2 font-medium">
+                  <FileSpreadsheet className="size-4 text-primary" aria-hidden="true" />
+                  <span>{selectedFile.name}</span>
+                  <span className="text-muted-foreground">
+                    ({formatFileSize(selectedFile.size)})
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={resetUploadDialog}
+                >
+                  <X className="mr-1 size-3.5" aria-hidden="true" />
+                  Change file
+                </Button>
+              </div>
+
+              {fileError ? (
+                <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+                  {fileError}
+                </p>
+              ) : null}
+
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                {[
+                  { label: "Total rows", value: parseResult.totalRows },
+                  { label: "Valid rows", value: parseResult.validRows.length },
+                  { label: "New rewards", value: parseResult.newRewardsCount },
+                  { label: "Updated rewards", value: parseResult.updatedRewardsCount },
+                  { label: "Errors", value: parseResult.errors.length },
+                ].map((stat) => (
+                  <div key={stat.label} className="rounded-lg border p-2.5 text-center">
+                    <p className="text-[11px] font-medium text-muted-foreground">{stat.label}</p>
+                    <p className="mt-0.5 text-lg font-bold tabular-nums">
+                      {formatNumber(stat.value)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              {parseResult.previewRows.length > 0 ? (
+                <div className="max-h-60 overflow-y-auto rounded-lg border">
+                  <table className="w-full text-xs">
+                    <thead className="sticky top-0 border-b bg-muted">
+                      <tr>
+                        <th className="px-3 py-2 text-left font-semibold">Row</th>
+                        <th className="px-3 py-2 text-left font-semibold">Reward</th>
+                        <th className="px-3 py-2 text-left font-semibold">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {parseResult.previewRows.slice(0, 50).map((row) => (
+                        <tr key={row.rowNumber}>
+                          <td className="px-3 py-2 tabular-nums text-muted-foreground">
+                            {row.rowNumber}
+                          </td>
+                          <td className="px-3 py-2 font-medium">{row.summary}</td>
+                          <td className="px-3 py-2">
+                            {row.valid ? (
+                              <StatusBadge tone="success">Valid</StatusBadge>
+                            ) : (
+                              <span className="text-destructive">{row.error}</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+
+              <DialogFooter className="flex-wrap gap-2 sm:justify-between">
+                <div className="flex gap-2">
+                  <Button type="button" variant="outline" onClick={() => setUploadStep(1)}>
+                    Back
+                  </Button>
+                  {parseResult.errors.length > 0 ? (
+                    <Button type="button" variant="outline" onClick={downloadErrorReport}>
+                      <Download aria-hidden="true" />
+                      Download error report
+                    </Button>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  disabled={parseResult.validRows.length === 0}
+                  onClick={handleConfirmImport}
+                >
+                  Confirm &amp; Import ({formatNumber(parseResult.validRows.length)})
+                </Button>
+              </DialogFooter>
+            </div>
+          ) : null}
+
+          {uploadStep === 3 && importSummary ? (
+            <div className="space-y-4 py-2">
+              <div className="flex items-start gap-3 rounded-xl border bg-success-soft p-4 text-success">
+                <CheckCircle2 className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+                <div>
+                  <p className="text-sm font-bold">
+                    {importSummary.added} added, {importSummary.updated} updated,{" "}
+                    {importSummary.skipped} skipped
+                  </p>
+                  <p className="mt-0.5 text-xs">
+                    Imported from {importSummary.fileName} and logged to Data Uploads &amp; Settings
+                    audit log.
+                  </p>
+                </div>
+              </div>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setUploadOpen(false);
+                    resetUploadDialog();
+                  }}
+                >
+                  Done
+                </Button>
+              </DialogFooter>
+            </div>
           ) : null}
         </DialogContent>
       </Dialog>

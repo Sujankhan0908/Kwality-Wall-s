@@ -10,15 +10,12 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as BroadcastsRouteImport } from './routes/broadcasts'
 import { Route as GamesRouteImport } from './routes/games'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as RedemptionsRouteImport } from './routes/redemptions'
 import { Route as RegionsRouteImport } from './routes/regions'
-import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as RewardsRouteImport } from './routes/rewards'
 import { Route as RulesRouteImport } from './routes/rules'
-import { Route as ScoopsRouteImport } from './routes/scoops'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as TeamRouteImport } from './routes/team'
 import { Route as UploadsRouteImport } from './routes/uploads'
@@ -28,15 +25,12 @@ import { Route as AsmExportsRouteImport } from './routes/asm/exports'
 import { Route as AsmLeagueRouteImport } from './routes/asm/league'
 import { Route as AsmProfileRouteImport } from './routes/asm/profile'
 import { Route as AsmTeamRouteImport } from './routes/asm/team'
+import { Route as ReportsIndexRouteImport } from './routes/reports/index'
+import { Route as ReportsSlugRouteImport } from './routes/reports/$slug'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const BroadcastsRoute = BroadcastsRouteImport.update({
-  id: '/broadcasts',
-  path: '/broadcasts',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GamesRoute = GamesRouteImport.update({
@@ -59,11 +53,6 @@ const RegionsRoute = RegionsRouteImport.update({
   path: '/regions',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ReportsRoute = ReportsRouteImport.update({
-  id: '/reports',
-  path: '/reports',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const RewardsRoute = RewardsRouteImport.update({
   id: '/rewards',
   path: '/rewards',
@@ -72,11 +61,6 @@ const RewardsRoute = RewardsRouteImport.update({
 const RulesRoute = RulesRouteImport.update({
   id: '/rules',
   path: '/rules',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ScoopsRoute = ScoopsRouteImport.update({
-  id: '/scoops',
-  path: '/scoops',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -124,18 +108,25 @@ const AsmTeamRoute = AsmTeamRouteImport.update({
   path: '/asm/team',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ReportsIndexRoute = ReportsIndexRouteImport.update({
+  id: '/reports/',
+  path: '/reports/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReportsSlugRoute = ReportsSlugRouteImport.update({
+  id: '/reports/$slug',
+  path: '/reports/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/broadcasts': typeof BroadcastsRoute
   '/games': typeof GamesRoute
   '/login': typeof LoginRoute
   '/redemptions': typeof RedemptionsRoute
   '/regions': typeof RegionsRoute
-  '/reports': typeof ReportsRoute
   '/rewards': typeof RewardsRoute
   '/rules': typeof RulesRoute
-  '/scoops': typeof ScoopsRoute
   '/settings': typeof SettingsRoute
   '/team': typeof TeamRoute
   '/uploads': typeof UploadsRoute
@@ -144,19 +135,18 @@ export interface FileRoutesByFullPath {
   '/asm/league': typeof AsmLeagueRoute
   '/asm/profile': typeof AsmProfileRoute
   '/asm/team': typeof AsmTeamRoute
+  '/reports/$slug': typeof ReportsSlugRoute
   '/asm/': typeof AsmIndexRoute
+  '/reports/': typeof ReportsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/broadcasts': typeof BroadcastsRoute
   '/games': typeof GamesRoute
   '/login': typeof LoginRoute
   '/redemptions': typeof RedemptionsRoute
   '/regions': typeof RegionsRoute
-  '/reports': typeof ReportsRoute
   '/rewards': typeof RewardsRoute
   '/rules': typeof RulesRoute
-  '/scoops': typeof ScoopsRoute
   '/settings': typeof SettingsRoute
   '/team': typeof TeamRoute
   '/uploads': typeof UploadsRoute
@@ -165,20 +155,19 @@ export interface FileRoutesByTo {
   '/asm/league': typeof AsmLeagueRoute
   '/asm/profile': typeof AsmProfileRoute
   '/asm/team': typeof AsmTeamRoute
+  '/reports/$slug': typeof ReportsSlugRoute
   '/asm': typeof AsmIndexRoute
+  '/reports': typeof ReportsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/broadcasts': typeof BroadcastsRoute
   '/games': typeof GamesRoute
   '/login': typeof LoginRoute
   '/redemptions': typeof RedemptionsRoute
   '/regions': typeof RegionsRoute
-  '/reports': typeof ReportsRoute
   '/rewards': typeof RewardsRoute
   '/rules': typeof RulesRoute
-  '/scoops': typeof ScoopsRoute
   '/settings': typeof SettingsRoute
   '/team': typeof TeamRoute
   '/uploads': typeof UploadsRoute
@@ -187,21 +176,20 @@ export interface FileRoutesById {
   '/asm/league': typeof AsmLeagueRoute
   '/asm/profile': typeof AsmProfileRoute
   '/asm/team': typeof AsmTeamRoute
+  '/reports/$slug': typeof ReportsSlugRoute
   '/asm/': typeof AsmIndexRoute
+  '/reports/': typeof ReportsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/broadcasts'
     | '/games'
     | '/login'
     | '/redemptions'
     | '/regions'
-    | '/reports'
     | '/rewards'
     | '/rules'
-    | '/scoops'
     | '/settings'
     | '/team'
     | '/uploads'
@@ -210,19 +198,18 @@ export interface FileRouteTypes {
     | '/asm/league'
     | '/asm/profile'
     | '/asm/team'
+    | '/reports/$slug'
     | '/asm/'
+    | '/reports/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/broadcasts'
     | '/games'
     | '/login'
     | '/redemptions'
     | '/regions'
-    | '/reports'
     | '/rewards'
     | '/rules'
-    | '/scoops'
     | '/settings'
     | '/team'
     | '/uploads'
@@ -231,19 +218,18 @@ export interface FileRouteTypes {
     | '/asm/league'
     | '/asm/profile'
     | '/asm/team'
+    | '/reports/$slug'
     | '/asm'
+    | '/reports'
   id:
     | '__root__'
     | '/'
-    | '/broadcasts'
     | '/games'
     | '/login'
     | '/redemptions'
     | '/regions'
-    | '/reports'
     | '/rewards'
     | '/rules'
-    | '/scoops'
     | '/settings'
     | '/team'
     | '/uploads'
@@ -252,20 +238,19 @@ export interface FileRouteTypes {
     | '/asm/league'
     | '/asm/profile'
     | '/asm/team'
+    | '/reports/$slug'
     | '/asm/'
+    | '/reports/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  BroadcastsRoute: typeof BroadcastsRoute
   GamesRoute: typeof GamesRoute
   LoginRoute: typeof LoginRoute
   RedemptionsRoute: typeof RedemptionsRoute
   RegionsRoute: typeof RegionsRoute
-  ReportsRoute: typeof ReportsRoute
   RewardsRoute: typeof RewardsRoute
   RulesRoute: typeof RulesRoute
-  ScoopsRoute: typeof ScoopsRoute
   SettingsRoute: typeof SettingsRoute
   TeamRoute: typeof TeamRoute
   UploadsRoute: typeof UploadsRoute
@@ -274,7 +259,9 @@ export interface RootRouteChildren {
   AsmLeagueRoute: typeof AsmLeagueRoute
   AsmProfileRoute: typeof AsmProfileRoute
   AsmTeamRoute: typeof AsmTeamRoute
+  ReportsSlugRoute: typeof ReportsSlugRoute
   AsmIndexRoute: typeof AsmIndexRoute
+  ReportsIndexRoute: typeof ReportsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -284,13 +271,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/broadcasts': {
-      id: '/broadcasts'
-      path: '/broadcasts'
-      fullPath: '/broadcasts'
-      preLoaderRoute: typeof BroadcastsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/games': {
@@ -321,13 +301,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RegionsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/reports': {
-      id: '/reports'
-      path: '/reports'
-      fullPath: '/reports'
-      preLoaderRoute: typeof ReportsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/rewards': {
       id: '/rewards'
       path: '/rewards'
@@ -340,13 +313,6 @@ declare module '@tanstack/react-router' {
       path: '/rules'
       fullPath: '/rules'
       preLoaderRoute: typeof RulesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/scoops': {
-      id: '/scoops'
-      path: '/scoops'
-      fullPath: '/scoops'
-      preLoaderRoute: typeof ScoopsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -412,20 +378,31 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AsmTeamRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/reports/': {
+      id: '/reports/'
+      path: '/reports'
+      fullPath: '/reports/'
+      preLoaderRoute: typeof ReportsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reports/$slug': {
+      id: '/reports/$slug'
+      path: '/reports/$slug'
+      fullPath: '/reports/$slug'
+      preLoaderRoute: typeof ReportsSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  BroadcastsRoute: BroadcastsRoute,
   GamesRoute: GamesRoute,
   LoginRoute: LoginRoute,
   RedemptionsRoute: RedemptionsRoute,
   RegionsRoute: RegionsRoute,
-  ReportsRoute: ReportsRoute,
   RewardsRoute: RewardsRoute,
   RulesRoute: RulesRoute,
-  ScoopsRoute: ScoopsRoute,
   SettingsRoute: SettingsRoute,
   TeamRoute: TeamRoute,
   UploadsRoute: UploadsRoute,
@@ -434,7 +411,9 @@ const rootRouteChildren: RootRouteChildren = {
   AsmLeagueRoute: AsmLeagueRoute,
   AsmProfileRoute: AsmProfileRoute,
   AsmTeamRoute: AsmTeamRoute,
+  ReportsSlugRoute: ReportsSlugRoute,
   AsmIndexRoute: AsmIndexRoute,
+  ReportsIndexRoute: ReportsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

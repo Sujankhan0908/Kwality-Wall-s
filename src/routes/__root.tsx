@@ -183,6 +183,10 @@ function RootContent() {
   const needsLoginRedirect = hydrated && !isLogin && !currentUser;
   const needsHomeRedirect = hydrated && isLogin && Boolean(currentUser);
   const needsAsmAccessRedirect = hydrated && currentUser?.role === "ASM" && !isAsm;
+  const needsRetiredHoRedirect =
+    hydrated &&
+    currentUser?.role === "HO" &&
+    (pathname === "/broadcasts" || pathname === "/scoops");
 
   useEffect(() => {
     if (!hydrated) return;
@@ -197,19 +201,30 @@ function RootContent() {
     if (needsAsmAccessRedirect) {
       toast.error("You don't have access to that page");
       void navigate({ to: "/asm", replace: true });
+      return;
+    }
+    if (needsRetiredHoRedirect) {
+      void navigate({ to: "/", replace: true });
     }
   }, [
     hydrated,
     needsLoginRedirect,
     needsHomeRedirect,
     needsAsmAccessRedirect,
+    needsRetiredHoRedirect,
     currentUser,
     href,
     navigate,
   ]);
 
   // Never render protected dashboard routes on SSR, before hydration, or when unauthenticated/unauthorized
-  if (!hydrated || needsLoginRedirect || needsHomeRedirect || needsAsmAccessRedirect) {
+  if (
+    !hydrated ||
+    needsLoginRedirect ||
+    needsHomeRedirect ||
+    needsAsmAccessRedirect ||
+    needsRetiredHoRedirect
+  ) {
     return <div className="min-h-screen w-full bg-background" />;
   }
 

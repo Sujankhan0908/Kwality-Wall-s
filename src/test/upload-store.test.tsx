@@ -4,7 +4,12 @@ import * as XLSX from "xlsx";
 
 import { initialUploads, initialUsers } from "@/lib/mock-data";
 import { STORE_STORAGE_KEY, StoreProvider, useStore } from "@/lib/store";
-import { applyParsedUpload, buildTemplateRows, parseUploadBuffer } from "@/lib/upload-parser";
+import {
+  applyParsedUpload,
+  buildTemplateRows,
+  parseAutoDetectedUploadBuffer,
+  parseUploadBuffer,
+} from "@/lib/upload-parser";
 
 const memoryStorage = (() => {
   let store = new Map<string, string>();
@@ -128,9 +133,15 @@ describe("Browser Data Uploads, Roll-ups, Persistence & Reset", () => {
     expect(nextRssm.monthlyPlacements["2026-12"]).toBe(prevRssmDec + 10);
     expect(nextBda.monthlyPlacements["2026-12"]).toBe(prevBdaDec + 10);
     expect(nextCso.monthlyPlacements["2026-12"]).toBe(prevCsoDec + 10);
-    expect(applied.nextLedger.some((e) => e.empCode === rssm.empCode && e.scoops === 10)).toBe(
-      true,
-    );
+    expect(
+      applied.nextLedger.some(
+        (e) =>
+          e.empCode === rssm.empCode &&
+          e.type === "Placement credit" &&
+          e.scoops === prevRssmDec + 10 &&
+          e.reference === `PLC-2026-12-${prevRssmDec + 10}`,
+      ),
+    ).toBe(true);
     expect(applied.uploadRecord.status).toBe("Completed");
   });
 
@@ -262,7 +273,7 @@ describe("Browser Data Uploads, Roll-ups, Persistence & Reset", () => {
     expect(secondApply.nextLedger).toHaveLength(countAfterFirst);
   });
 
-  it("8. overwriting with a higher placement credits only incremental Scoops (1:1 RSSM, 3:1 BDA/CSO) and awards Stones once", () => {
+  it("8. re-uploading replaces that month's Placement credit (no double credit) using 1:1 RSSM and 3:1 BDA/CSO", () => {
     // Pick an RSSM with < 50 season placements so +50 crosses Stone 1 (50 placements)
     const rssm =
       initialUsers.find((u) => u.role === "RSSM" && (u.stonesUnlocked ?? 0) === 0) ??
@@ -271,6 +282,8 @@ describe("Browser Data Uploads, Roll-ups, Persistence & Reset", () => {
     const parentCso = initialUsers.find((u) => u.empCode === parentBda.reportsTo)!;
 
     const baseDec = rssm.monthlyPlacements["2026-12"] ?? 0;
+    const baseBdaDec = parentBda.monthlyPlacements["2026-12"] ?? 0;
+    const baseCsoDec = parentCso.monthlyPlacements["2026-12"] ?? 0;
 
     // Step A: +10 placements
     const buf1 = makeWorkbookBuffer([
@@ -290,17 +303,17 @@ describe("Browser Data Uploads, Roll-ups, Persistence & Reset", () => {
     expect(
       res1.nextLedger.find((e) => e.empCode === rssm.empCode && e.type === "Placement credit")
         ?.scoops,
-    ).toBe(10); // RSSM 1:1
+    ).toBe(baseDec + 10); // RSSM 1:1
     expect(
       res1.nextLedger.find((e) => e.empCode === parentBda.empCode && e.type === "Placement credit")
         ?.scoops,
-    ).toBe(30); // BDA 3:1
+    ).toBe(Math.floor((baseBdaDec + 10) / 3)); // BDA 3:1
     expect(
       res1.nextLedger.find((e) => e.empCode === parentCso.empCode && e.type === "Placement credit")
         ?.scoops,
-    ).toBe(30); // CSO 3:1
+    ).toBe(Math.floor((baseCsoDec + 10) / 3)); // CSO 3:1
 
-    // Step B: Overwrite to +18 placements (incremental +8 only)
+    // Step B: Overwrite to +18 placements (replaces month row, no double credit)
     const buf2 = makeWorkbookBuffer([
       { "employee code": rssm.empCode, month: "2026-12", placements: baseDec + 18 },
     ]);
@@ -315,21 +328,130 @@ describe("Browser Data Uploads, Roll-ups, Persistence & Reset", () => {
       monthlyData: res1.nextMonthlyData,
     });
 
-    const rssmIncremental = res2.nextLedger.filter(
-      (e) =>
-        e.empCode === rssm.empCode &&
-        e.type === "Placement credit" &&
-        e.description.includes("8 verified"),
+    const rssmMonthCredits = res2.nextLedger.filter(
+      (e) => e.empCode === rssm.empCode && e.type === "Placement credit",
     );
-    expect(rssmIncremental).toHaveLength(1);
-    expect(rssmIncremental[0]?.scoops).toBe(8);
+    expect(rssmMonthCredits).toHaveLength(1);
+    expect(rssmMonthCredits[0]?.scoops).toBe(baseDec + 18);
+    expect(rssmMonthCredits[0]?.reference).toBe(`PLC-2026-12-${baseDec + 18}`);
 
-    const bdaIncremental = res2.nextLedger.filter(
-      (e) =>
-        e.empCode === parentBda.empCode &&
-        e.type === "Placement credit" &&
-        e.description.includes("8 verified"),
+    const bdaMonthCredits = res2.nextLedger.filter(
+      (e) => e.empCode === parentBda.empCode && e.type === "Placement credit",
     );
-    expect(bdaIncremental[0]?.scoops).toBe(24);
+    expect(bdaMonthCredits).toHaveLength(1);
+    expect(bdaMonthCredits[0]?.scoops).toBe(Math.floor((baseBdaDec + 18) / 3));
+  });
+
+  it("9. gives 300, 100 and 100 Scoops (500 total) for 3 RSSMs (100, 120, 80) under 1 BDA under 1 CSO", () => {
+    const emptyMonths = { "2026-11": 0, "2026-12": 0 };
+    const cso = {
+      ...initialUsers.find((u) => u.role === "CSO / SE / CSE")!,
+      id: "t-cso",
+      empCode: "T-CSO-1",
+      reportsTo: "T-ASM-1",
+      monthlyTargets: { ...emptyMonths },
+      monthlyPlacements: { ...emptyMonths },
+      placed: 0,
+      seasonPlaced: 0,
+      stonesUnlocked: 0,
+      scoops: 0,
+    };
+    const bda = {
+      ...initialUsers.find((u) => u.role === "BDA")!,
+      id: "t-bda",
+      empCode: "T-BDA-1",
+      reportsTo: "T-CSO-1",
+      monthlyTargets: { ...emptyMonths },
+      monthlyPlacements: { ...emptyMonths },
+      placed: 0,
+      seasonPlaced: 0,
+      stonesUnlocked: 0,
+      scoops: 0,
+    };
+    const rssmBase = initialUsers.find((u) => u.role === "RSSM")!;
+    const r1 = {
+      ...rssmBase,
+      id: "t-r1",
+      empCode: "T-R-1",
+      reportsTo: "T-BDA-1",
+      monthlyTargets: { ...emptyMonths },
+      monthlyPlacements: { ...emptyMonths },
+      placed: 0,
+      seasonPlaced: 0,
+      stonesUnlocked: 0,
+      scoops: 0,
+    };
+    const r2 = { ...r1, id: "t-r2", empCode: "T-R-2" };
+    const r3 = { ...r1, id: "t-r3", empCode: "T-R-3" };
+    const team = [cso, bda, r1, r2, r3];
+
+    const buf = makeWorkbookBuffer([
+      { "employee code": "T-R-1", month: "2026-12", placements: 100 },
+      { "employee code": "T-R-2", month: "2026-12", placements: 120 },
+      { "employee code": "T-R-3", month: "2026-12", placements: 80 },
+    ]);
+    const parsed = parseUploadBuffer(buf, "Monthly Achievements", team, refNow);
+    const applied = applyParsedUpload({
+      parseResult: parsed,
+      fileName: "team-300.xlsx",
+      fileSizeLabel: "6 KB",
+      uploadedBy: "HO Admin",
+      dateLabel: "31 Dec 2026, 11:45",
+      users: team,
+      ledger: [],
+      monthlyData: {},
+    });
+
+    const placementCredits = applied.nextLedger.filter((e) => e.type === "Placement credit");
+    const rssmTotal = placementCredits
+      .filter((e) => e.role === "RSSM")
+      .reduce((s, e) => s + e.scoops, 0);
+    const bdaTotal = placementCredits
+      .filter((e) => e.role === "BDA")
+      .reduce((s, e) => s + e.scoops, 0);
+    const csoTotal = placementCredits
+      .filter((e) => e.role === "CSO / SE / CSE")
+      .reduce((s, e) => s + e.scoops, 0);
+
+    expect(rssmTotal).toBe(300);
+    expect(bdaTotal).toBe(100);
+    expect(csoTotal).toBe(100);
+    expect(rssmTotal + bdaTotal + csoTotal).toBe(500);
+  });
+
+  it("8. detects each template type, rejects unknown columns, and flags locked-month rows", () => {
+    const rssm = initialUsers.find((u) => u.role === "RSSM")!;
+
+    // Each template is detected correctly
+    for (const type of ["Participants", "Monthly Targets", "Monthly Achievements"] as const) {
+      const buf = makeWorkbookBuffer(buildTemplateRows(type, initialUsers));
+      const detected = parseAutoDetectedUploadBuffer(buf, initialUsers, refNow);
+      expect(detected.error).toBeNull();
+      expect(detected.detectedType).toBe(type);
+      expect(detected.parseResult?.type).toBe(type);
+    }
+
+    // Unknown columns are rejected with the exact message
+    const unknownBuf = makeWorkbookBuffer([{ foo: "bar", baz: 123 }]);
+    const unknownRes = parseAutoDetectedUploadBuffer(unknownBuf, initialUsers, refNow);
+    expect(unknownRes.detectedType).toBeNull();
+    expect(unknownRes.parseResult).toBeNull();
+    expect(unknownRes.error).toBe("We couldn't tell what this file is. Use one of the templates.");
+
+    // Locked-month rows show as errors while "Dec 2026" and "2026-11" succeed with monthCounts
+    const multiMonthBuf = makeWorkbookBuffer([
+      { "employee code": rssm.empCode, month: "Dec 2026", target: 40 },
+      { "employee code": rssm.empCode, month: "2026-11", target: 35 },
+      { "employee code": rssm.empCode, month: "2026-09", target: 20 }, // locked
+    ]);
+    const multiRes = parseAutoDetectedUploadBuffer(multiMonthBuf, initialUsers, refNow);
+    expect(multiRes.detectedType).toBe("Monthly Targets");
+    expect(multiRes.parseResult?.validRows).toHaveLength(2);
+    expect(multiRes.parseResult?.errors).toHaveLength(1);
+    expect(multiRes.parseResult?.errors[0]?.description).toMatch(/locked/i);
+    expect(multiRes.parseResult?.monthCounts).toEqual({
+      "2026-12": 1,
+      "2026-11": 1,
+    });
   });
 });

@@ -3,6 +3,8 @@
  * Nothing here is real programme data. Replace with API calls behind src/lib/store.tsx.
  */
 
+import { calculatePlacementScoops } from "@/lib/format";
+
 export type Period = "season" | "december";
 
 export interface PeriodStat {
@@ -22,7 +24,7 @@ export interface Region {
   december: PeriodStat;
 }
 
-export const SEASON_LABEL = "Season 1: Jan to Apr 2027";
+export const SEASON_LABEL = "Season 1";
 
 export const initialRegions: Region[] = [
   {
@@ -108,12 +110,12 @@ const asmDirectory = [
   { id: "asm-12", name: "Neha Rathore", territory: "Jaipur", region: "North 2", achievement: 71 },
 ] as const;
 
-export const ROLES = ["RSM", "ASM", "CSO / SE / CSE", "RSSM", "BDA"] as const;
+export const ROLES = ["HO", "RSM", "ASM", "CSO / SE / CSE", "RSSM", "BDA"] as const;
 export type Role = (typeof ROLES)[number];
 export type FieldDesignation = "CSO" | "SE" | "CSE";
 export type UserStatus = "Active" | "Pending" | "Inactive";
 
-export const TRACKED_MONTH_KEYS = ["2026-09", "2026-10", "2026-11", "2026-12"] as const;
+export const TRACKED_MONTH_KEYS = ["2027-01", "2027-02", "2027-03", "2027-04"] as const;
 export type TrackedMonthKey = (typeof TRACKED_MONTH_KEYS)[number];
 
 export interface TeamUser {
@@ -127,6 +129,7 @@ export interface TeamUser {
   asm: string;
   reportsTo: string;
   mobile: string;
+  email?: string | undefined;
   status: UserStatus;
   placed: number;
   target: number;
@@ -354,20 +357,20 @@ function buildUsers(): TeamUser[] {
       const perfBase = Math.max(0.52, Math.min(1.16, regionFactor + variance));
 
       const monthlyTargets: Record<string, number> = {
-        "2026-09": Math.max(18, baseTarget - 4),
-        "2026-10": Math.max(20, baseTarget - 2),
-        "2026-11": baseTarget,
-        "2026-12": baseTarget + 2,
+        "2027-01": Math.max(18, baseTarget - 4),
+        "2027-02": Math.max(20, baseTarget - 2),
+        "2027-03": baseTarget,
+        "2027-04": baseTarget + 2,
       };
       const monthlyPlacements: Record<string, number> = {
-        "2026-09": Math.round(monthlyTargets["2026-09"]! * Math.max(0.45, perfBase - 0.06)),
-        "2026-10": Math.round(monthlyTargets["2026-10"]! * Math.max(0.5, perfBase - 0.02)),
-        "2026-11": Math.round(monthlyTargets["2026-11"]! * (perfBase + 0.03)),
-        "2026-12": Math.round(monthlyTargets["2026-12"]! * perfBase),
+        "2027-01": Math.round(monthlyTargets["2027-01"]! * Math.max(0.45, perfBase - 0.06)),
+        "2027-02": Math.round(monthlyTargets["2027-02"]! * Math.max(0.5, perfBase - 0.02)),
+        "2027-03": Math.round(monthlyTargets["2027-03"]! * (perfBase + 0.03)),
+        "2027-04": Math.round(monthlyTargets["2027-04"]! * perfBase),
       };
 
-      const decTarget = monthlyTargets["2026-12"]!;
-      const decPlaced = monthlyPlacements["2026-12"]!;
+      const decTarget = monthlyTargets["2027-04"]!;
+      const decPlaced = monthlyPlacements["2027-04"]!;
       const seasonTarget = TRACKED_MONTH_KEYS.reduce((s, k) => s + (monthlyTargets[k] ?? 0), 0);
       const seasonPlaced = TRACKED_MONTH_KEYS.reduce((s, k) => s + (monthlyPlacements[k] ?? 0), 0);
       const stonesUnlocked =
@@ -404,8 +407,8 @@ function buildUsers(): TeamUser[] {
         bda.monthlyTargets[k] = sumMonthRecords(subs, k, "monthlyTargets");
         bda.monthlyPlacements[k] = sumMonthRecords(subs, k, "monthlyPlacements");
       });
-      bda.target = bda.monthlyTargets["2026-12"] ?? 0;
-      bda.placed = bda.monthlyPlacements["2026-12"] ?? 0;
+      bda.target = bda.monthlyTargets["2027-04"] ?? 0;
+      bda.placed = bda.monthlyPlacements["2027-04"] ?? 0;
       bda.seasonTarget = TRACKED_MONTH_KEYS.reduce((s, k) => s + (bda.monthlyTargets[k] ?? 0), 0);
       bda.seasonPlaced = TRACKED_MONTH_KEYS.reduce(
         (s, k) => s + (bda.monthlyPlacements[k] ?? 0),
@@ -423,8 +426,8 @@ function buildUsers(): TeamUser[] {
         cso.monthlyTargets[k] = sumMonthRecords(subs, k, "monthlyTargets");
         cso.monthlyPlacements[k] = sumMonthRecords(subs, k, "monthlyPlacements");
       });
-      cso.target = cso.monthlyTargets["2026-12"] ?? 0;
-      cso.placed = cso.monthlyPlacements["2026-12"] ?? 0;
+      cso.target = cso.monthlyTargets["2027-04"] ?? 0;
+      cso.placed = cso.monthlyPlacements["2027-04"] ?? 0;
       cso.seasonTarget = TRACKED_MONTH_KEYS.reduce((s, k) => s + (cso.monthlyTargets[k] ?? 0), 0);
       cso.seasonPlaced = TRACKED_MONTH_KEYS.reduce(
         (s, k) => s + (cso.monthlyPlacements[k] ?? 0),
@@ -440,8 +443,8 @@ function buildUsers(): TeamUser[] {
       asm.monthlyTargets[k] = sumMonthRecords(csoUsers, k, "monthlyTargets");
       asm.monthlyPlacements[k] = sumMonthRecords(csoUsers, k, "monthlyPlacements");
     });
-    asm.target = asm.monthlyTargets["2026-12"] ?? 0;
-    asm.placed = asm.monthlyPlacements["2026-12"] ?? 0;
+    asm.target = asm.monthlyTargets["2027-04"] ?? 0;
+    asm.placed = asm.monthlyPlacements["2027-04"] ?? 0;
     asm.seasonTarget = TRACKED_MONTH_KEYS.reduce((s, k) => s + (asm.monthlyTargets[k] ?? 0), 0);
     asm.seasonPlaced = TRACKED_MONTH_KEYS.reduce((s, k) => s + (asm.monthlyPlacements[k] ?? 0), 0);
   });
@@ -453,8 +456,8 @@ function buildUsers(): TeamUser[] {
       rsm.monthlyTargets[k] = sumMonthRecords(regionAsms, k, "monthlyTargets");
       rsm.monthlyPlacements[k] = sumMonthRecords(regionAsms, k, "monthlyPlacements");
     });
-    rsm.target = rsm.monthlyTargets["2026-12"] ?? 0;
-    rsm.placed = rsm.monthlyPlacements["2026-12"] ?? 0;
+    rsm.target = rsm.monthlyTargets["2027-04"] ?? 0;
+    rsm.placed = rsm.monthlyPlacements["2027-04"] ?? 0;
     rsm.seasonTarget = TRACKED_MONTH_KEYS.reduce((s, k) => s + (rsm.monthlyTargets[k] ?? 0), 0);
     rsm.seasonPlaced = TRACKED_MONTH_KEYS.reduce((s, k) => s + (rsm.monthlyPlacements[k] ?? 0), 0);
   });
@@ -469,6 +472,8 @@ export type UploadStatus = "Completed" | "Completed with errors" | "Failed";
 export const UPLOAD_TYPES = ["Participants", "Monthly Targets", "Monthly Achievements"] as const;
 
 export type UploadType = (typeof UPLOAD_TYPES)[number];
+
+export type UploadHistoryType = UploadType | "Rewards" | "Voucher Codes";
 
 export const UPLOAD_TYPE_FIELDS: Record<UploadType, readonly string[]> = {
   Participants: ["Employee Code", "Name", "Mobile", "Role", "Region / Area", "Reporting Manager"],
@@ -486,7 +491,7 @@ export interface UploadValidationError {
 export interface UploadRecord {
   id: string;
   file: string;
-  type: UploadType;
+  type: UploadHistoryType;
   monthKey: string;
   uploadedBy: string;
   date: string;
@@ -535,11 +540,11 @@ export const sampleUploadErrors: UploadValidationError[] = [
 export const initialUploads: UploadRecord[] = [
   {
     id: "up-111",
-    file: "monthly_achievements_dec_2026.xlsx",
+    file: "monthly_achievements_apr_2027.xlsx",
     type: "Monthly Achievements",
-    monthKey: "2026-12",
+    monthKey: "2027-04",
     uploadedBy: "Ritika Bhatia",
-    date: "Mon, 14 Dec, 16:15",
+    date: "Wed, 14 Apr 2027, 16:15",
     fileSize: "2.1 MB",
     records: 3240,
     successfulRecords: 3236,
@@ -550,11 +555,11 @@ export const initialUploads: UploadRecord[] = [
   },
   {
     id: "up-109",
-    file: "participants_dec_refresh.csv",
+    file: "participants_apr_2027.csv",
     type: "Participants",
-    monthKey: "2026-12",
+    monthKey: "2027-04",
     uploadedBy: "Ananya Kulkarni",
-    date: "Wed, 9 Dec, 16:05",
+    date: "Fri, 9 Apr 2027, 16:05",
     fileSize: "840 KB",
     records: 4812,
     successfulRecords: 4812,
@@ -565,11 +570,11 @@ export const initialUploads: UploadRecord[] = [
   },
   {
     id: "up-106",
-    file: "monthly_targets_dec_2026.xlsx",
+    file: "monthly_targets_apr_2027.xlsx",
     type: "Monthly Targets",
-    monthKey: "2026-12",
+    monthKey: "2027-04",
     uploadedBy: "Ritika Bhatia",
-    date: "Tue, 1 Dec, 09:15",
+    date: "Thu, 1 Apr 2027, 09:15",
     fileSize: "420 KB",
     records: 3240,
     successfulRecords: 3237,
@@ -580,11 +585,11 @@ export const initialUploads: UploadRecord[] = [
   },
   {
     id: "up-105",
-    file: "monthly_achievements_nov_2026.csv",
+    file: "monthly_achievements_mar_2027.csv",
     type: "Monthly Achievements",
-    monthKey: "2026-11",
+    monthKey: "2027-03",
     uploadedBy: "Ananya Kulkarni",
-    date: "Mon, 30 Nov, 18:05",
+    date: "Wed, 31 Mar 2027, 18:05",
     fileSize: "2.3 MB",
     records: 3210,
     successfulRecords: 3210,
@@ -595,11 +600,11 @@ export const initialUploads: UploadRecord[] = [
   },
   {
     id: "up-102",
-    file: "participants_nov_onboarding.csv",
+    file: "participants_feb_2027.csv",
     type: "Participants",
-    monthKey: "2026-11",
+    monthKey: "2027-02",
     uploadedBy: "Ananya Kulkarni",
-    date: "Thu, 19 Nov, 12:12",
+    date: "Fri, 19 Feb 2027, 12:12",
     fileSize: "190 KB",
     records: 318,
     successfulRecords: 316,
@@ -610,11 +615,11 @@ export const initialUploads: UploadRecord[] = [
   },
   {
     id: "up-101",
-    file: "monthly_targets_nov_legacy.xls",
+    file: "monthly_targets_jan_2027.xls",
     type: "Monthly Targets",
-    monthKey: "2026-11",
+    monthKey: "2027-01",
     uploadedBy: "HO Sales Excellence",
-    date: "Mon, 16 Nov, 09:40",
+    date: "Fri, 15 Jan 2027, 09:40",
     fileSize: "380 KB",
     records: 850,
     successfulRecords: 0,
@@ -641,23 +646,13 @@ export interface MonthlyDataSummary {
 }
 
 export const initialMonthlyData: Record<string, MonthlyDataSummary> = {
-  "2026-09": { monthKey: "2026-09", target: 4800, placements: 4150, lastUpdated: "30 Sep 2026" },
-  "2026-10": { monthKey: "2026-10", target: 5600, placements: 5020, lastUpdated: "31 Oct 2026" },
-  "2026-11": { monthKey: "2026-11", target: 6400, placements: 6670, lastUpdated: "30 Nov 2026" },
-  "2026-12": { monthKey: "2026-12", target: 7200, placements: 5640, lastUpdated: "14 Dec 2026" },
-  "2027-01": { monthKey: "2027-01", target: 8400, placements: 0, lastUpdated: null },
-  "2027-02": { monthKey: "2027-02", target: 9000, placements: 0, lastUpdated: null },
-  "2027-03": { monthKey: "2027-03", target: 9600, placements: 0, lastUpdated: null },
-  "2027-04": { monthKey: "2027-04", target: 10200, placements: 0, lastUpdated: null },
+  "2027-01": { monthKey: "2027-01", target: 5200, placements: 4480, lastUpdated: "31 Jan 2027" },
+  "2027-02": { monthKey: "2027-02", target: 5800, placements: 5120, lastUpdated: "28 Feb 2027" },
+  "2027-03": { monthKey: "2027-03", target: 6400, placements: 6180, lastUpdated: "31 Mar 2027" },
+  "2027-04": { monthKey: "2027-04", target: 7000, placements: 6040, lastUpdated: "14 Apr 2027" },
 };
 
-export const REWARD_CATEGORIES = [
-  "Merchandise",
-  "Vouchers",
-  "Experiences",
-  "Lifestyle",
-  "Electronics",
-] as const;
+export const REWARD_CATEGORIES = ["Voucher", "Physical gift"] as const;
 export type RewardCategory = (typeof REWARD_CATEGORIES)[number];
 export type RewardStatus = "Active" | "Inactive";
 
@@ -685,8 +680,8 @@ export const initialRewards: Reward[] = [
     id: "RW-101",
     name: "Amazon Pay Gift Voucher ₹500",
     description: "Instant digital gift voucher redeemable across Amazon India categories.",
-    category: "Vouchers",
-    scoops: 1000,
+    category: "Voucher",
+    scoops: 500,
     stock: 4000,
     redeemed: 2710,
     status: "Active",
@@ -698,8 +693,8 @@ export const initialRewards: Reward[] = [
     id: "RW-102",
     name: "Swiggy Food Voucher ₹250",
     description: "Single-use Swiggy meal voucher valid on food and Instamart orders.",
-    category: "Vouchers",
-    scoops: 500,
+    category: "Voucher",
+    scoops: 250,
     stock: 5200,
     redeemed: 3140,
     status: "Active",
@@ -711,8 +706,8 @@ export const initialRewards: Reward[] = [
     id: "RW-103",
     name: "Zomato Dining & Delivery ₹500",
     description: "Digital voucher code applicable on Zomato delivery and dining bills.",
-    category: "Vouchers",
-    scoops: 1000,
+    category: "Voucher",
+    scoops: 500,
     stock: 3100,
     redeemed: 2260,
     status: "Active",
@@ -724,8 +719,8 @@ export const initialRewards: Reward[] = [
     id: "RW-104",
     name: "Scoop Club Insulated Travel Tumbler",
     description: "500ml double-wall stainless steel tumbler with Kwality Wall's Scoop Club crest.",
-    category: "Merchandise",
-    scoops: 1200,
+    category: "Physical gift",
+    scoops: 450,
     stock: 420,
     redeemed: 385,
     status: "Active",
@@ -737,8 +732,8 @@ export const initialRewards: Reward[] = [
     id: "RW-105",
     name: "KWIL Champion Polo & Cap Kit",
     description: "Breathable cotton-pique team polo paired with an embroidered field cap.",
-    category: "Merchandise",
-    scoops: 1600,
+    category: "Physical gift",
+    scoops: 600,
     stock: 280,
     redeemed: 412,
     status: "Active",
@@ -750,8 +745,8 @@ export const initialRewards: Reward[] = [
     id: "RW-106",
     name: "PVR INOX Movie Pass (2 Tickets)",
     description: "Two weekend-valid cinema e-vouchers redeemable at PVR INOX theatres.",
-    category: "Experiences",
-    scoops: 1400,
+    category: "Voucher",
+    scoops: 700,
     stock: 1850,
     redeemed: 1340,
     status: "Active",
@@ -763,8 +758,8 @@ export const initialRewards: Reward[] = [
     id: "RW-107",
     name: "Family Resort Weekend Getaway Voucher",
     description: "2-night stay voucher for 2 adults & 2 kids at partner domestic resorts.",
-    category: "Experiences",
-    scoops: 18_000,
+    category: "Voucher",
+    scoops: 9_000,
     stock: 18,
     redeemed: 24,
     status: "Active",
@@ -776,8 +771,8 @@ export const initialRewards: Reward[] = [
     id: "RW-108",
     name: "Bajaj 750W Mixer Grinder",
     description: "3-jar heavy-duty kitchen mixer grinder with 2-year manufacturer warranty.",
-    category: "Lifestyle",
-    scoops: 6400,
+    category: "Physical gift",
+    scoops: 3200,
     stock: 140,
     redeemed: 96,
     status: "Active",
@@ -789,8 +784,8 @@ export const initialRewards: Reward[] = [
     id: "RW-109",
     name: "American Tourister 55cm Cabin Trolley",
     description: "Lightweight polycarbonate hard-shell cabin luggage with TSA lock.",
-    category: "Lifestyle",
-    scoops: 7600,
+    category: "Physical gift",
+    scoops: 3800,
     stock: 65,
     redeemed: 84,
     status: "Active",
@@ -802,8 +797,8 @@ export const initialRewards: Reward[] = [
     id: "RW-110",
     name: "Symphony 55L Desert Air Cooler",
     description: "High-air-delivery 55L home air cooler with honeycomb cooling pads.",
-    category: "Lifestyle",
-    scoops: 17_000,
+    category: "Physical gift",
+    scoops: 8500,
     stock: 0,
     redeemed: 58,
     status: "Inactive",
@@ -815,8 +810,8 @@ export const initialRewards: Reward[] = [
     id: "RW-111",
     name: "boAt Rockerz Wireless Neckband",
     description: "Bluetooth 5.2 wireless earphones with 40-hour playback and fast charge.",
-    category: "Electronics",
-    scoops: 2400,
+    category: "Physical gift",
+    scoops: 800,
     stock: 310,
     redeemed: 495,
     status: "Active",
@@ -828,8 +823,8 @@ export const initialRewards: Reward[] = [
     id: "RW-112",
     name: "Noise AMOLED Smartwatch",
     description: "1.43-inch AMOLED display smartwatch with Bluetooth calling and health tracking.",
-    category: "Electronics",
-    scoops: 4800,
+    category: "Physical gift",
+    scoops: 2400,
     stock: 92,
     redeemed: 164,
     status: "Active",
@@ -841,8 +836,8 @@ export const initialRewards: Reward[] = [
     id: "RW-113",
     name: "Samsung 32-inch Smart HD LED TV",
     description: "32-inch HD Ready Smart LED TV with built-in Wi-Fi and OTT apps.",
-    category: "Electronics",
-    scoops: 29_000,
+    category: "Physical gift",
+    scoops: 14_500,
     stock: 24,
     redeemed: 31,
     status: "Active",
@@ -854,7 +849,7 @@ export const initialRewards: Reward[] = [
     id: "RW-114",
     name: "Diwali Festive Dry Fruit Hamper",
     description: "Seasonal festive assortment box — archived after Diwali campaign.",
-    category: "Merchandise",
+    category: "Physical gift",
     scoops: 1800,
     stock: 0,
     redeemed: 610,
@@ -863,6 +858,48 @@ export const initialRewards: Reward[] = [
     createdAt: "2026-09-25",
     updatedAt: "2026-11-18",
   },
+];
+
+export interface VoucherCode {
+  id: string;
+  rewardId: string;
+  code: string;
+  expiryDate: string | null;
+  status: "Unused" | "Used";
+  usedByRedemptionId: string | null;
+  usedAt: string | null;
+  uploadedAt: string;
+}
+
+function buildSeedVoucherCodes(
+  rewardId: string,
+  prefix: string,
+  totalCount: number,
+): VoucherCode[] {
+  const items: VoucherCode[] = [];
+  for (let i = 1; i <= totalCount; i++) {
+    const suffix = `${String(80 + (i % 19)).padStart(2, "0")}K${i % 10}`;
+    const expiryDate = i <= 4 ? "2027-01-20" : i <= 10 ? "2027-03-31" : "2027-09-30";
+    items.push({
+      id: `VC-${rewardId}-${i}`,
+      rewardId,
+      code: `${prefix}-KWIL-${4000 + i}-${suffix}`,
+      expiryDate,
+      status: "Unused",
+      usedByRedemptionId: null,
+      usedAt: null,
+      uploadedAt: "2027-01-02",
+    });
+  }
+  return items;
+}
+
+export const initialVoucherCodes: VoucherCode[] = [
+  ...buildSeedVoucherCodes("RW-101", "AMZ", 90),
+  ...buildSeedVoucherCodes("RW-102", "SWG", 130),
+  ...buildSeedVoucherCodes("RW-103", "ZMT", 85),
+  ...buildSeedVoucherCodes("RW-106", "PVR", 75),
+  ...buildSeedVoucherCodes("RW-107", "RST", 20),
 ];
 
 export const RULE_TYPES = ["Scoop Stone", "Full-Set Stone Bonus", "Pending Confirmation"] as const;
@@ -888,14 +925,14 @@ export interface ScoopRule {
 }
 
 export const initialRules: ScoopRule[] = [
-  // Scoop Stones — RSSM (500 per stone; 5,000 full-set bonus)
+  // Scoop Stones — RSSM (25 / 50 / 75 Scoops; 5,000 full-set bonus)
   {
     id: "SR-112",
     name: "RSSM Stone — Topaz",
     description: "Individual Scoop Stone reward for RSSM.",
     ruleType: "Scoop Stone",
-    scoops: 500,
-    rateLabel: "500 Scoops",
+    scoops: 25,
+    rateLabel: "25 Scoops",
     roles: ["RSSM"],
     condition: "50 placements",
     priority: 1,
@@ -910,8 +947,8 @@ export const initialRules: ScoopRule[] = [
     name: "RSSM Stone — Emerald",
     description: "Individual Scoop Stone reward for RSSM.",
     ruleType: "Scoop Stone",
-    scoops: 500,
-    rateLabel: "500 Scoops",
+    scoops: 50,
+    rateLabel: "50 Scoops",
     roles: ["RSSM"],
     condition: "75 placements",
     priority: 2,
@@ -926,8 +963,8 @@ export const initialRules: ScoopRule[] = [
     name: "RSSM Stone — Sapphire",
     description: "Individual Scoop Stone reward for RSSM.",
     ruleType: "Scoop Stone",
-    scoops: 500,
-    rateLabel: "500 Scoops",
+    scoops: 75,
+    rateLabel: "75 Scoops",
     roles: ["RSSM"],
     condition: "100 placements",
     priority: 3,
@@ -955,14 +992,14 @@ export const initialRules: ScoopRule[] = [
     updatedAt: "2026-12-01",
   },
 
-  // Scoop Stones — BDA (1,000 per stone; 7,500 full-set bonus)
+  // Scoop Stones — BDA (50 / 100 / 150 Scoops; 7,500 full-set bonus)
   {
     id: "SR-119",
     name: "BDA Stone — Topaz",
     description: "Individual Scoop Stone reward for BDA.",
     ruleType: "Scoop Stone",
-    scoops: 1000,
-    rateLabel: "1,000 Scoops",
+    scoops: 50,
+    rateLabel: "50 Scoops",
     roles: ["BDA"],
     condition: "100 placements",
     priority: 1,
@@ -977,8 +1014,8 @@ export const initialRules: ScoopRule[] = [
     name: "BDA Stone — Emerald",
     description: "Individual Scoop Stone reward for BDA.",
     ruleType: "Scoop Stone",
-    scoops: 1000,
-    rateLabel: "1,000 Scoops",
+    scoops: 100,
+    rateLabel: "100 Scoops",
     roles: ["BDA"],
     condition: "125 placements",
     priority: 2,
@@ -993,8 +1030,8 @@ export const initialRules: ScoopRule[] = [
     name: "BDA Stone — Sapphire",
     description: "Individual Scoop Stone reward for BDA.",
     ruleType: "Scoop Stone",
-    scoops: 1000,
-    rateLabel: "1,000 Scoops",
+    scoops: 150,
+    rateLabel: "150 Scoops",
     roles: ["BDA"],
     condition: "150 placements",
     priority: 3,
@@ -1022,14 +1059,14 @@ export const initialRules: ScoopRule[] = [
     updatedAt: "2026-12-01",
   },
 
-  // 5C. Scoop Stones — CSO/CSE (1,500 per stone; 10,000 full-set bonus)
+  // 5C. Scoop Stones — CSO/CSE (50 / 100 / 150 Scoops; 10,000 full-set bonus)
   {
     id: "SR-126",
     name: "CSO/CSE Stone — Topaz",
     description: "Individual Scoop Stone reward for CSO/CSE.",
     ruleType: "Scoop Stone",
-    scoops: 1500,
-    rateLabel: "1,500 Scoops",
+    scoops: 50,
+    rateLabel: "50 Scoops",
     roles: ["CSO / SE / CSE"],
     condition: "150 placements",
     priority: 1,
@@ -1044,8 +1081,8 @@ export const initialRules: ScoopRule[] = [
     name: "CSO/CSE Stone — Emerald",
     description: "Individual Scoop Stone reward for CSO/CSE.",
     ruleType: "Scoop Stone",
-    scoops: 1500,
-    rateLabel: "1,500 Scoops",
+    scoops: 100,
+    rateLabel: "100 Scoops",
     roles: ["CSO / SE / CSE"],
     condition: "200 placements",
     priority: 2,
@@ -1060,8 +1097,8 @@ export const initialRules: ScoopRule[] = [
     name: "CSO/CSE Stone — Sapphire",
     description: "Individual Scoop Stone reward for CSO/CSE.",
     ruleType: "Scoop Stone",
-    scoops: 1500,
-    rateLabel: "1,500 Scoops",
+    scoops: 150,
+    rateLabel: "150 Scoops",
     roles: ["CSO / SE / CSE"],
     condition: "300 placements",
     priority: 3,
@@ -1142,7 +1179,7 @@ export const initialStoneMilestones: StoneMilestone[] = [
     level: "RSSM",
     stoneName: "Topaz",
     placementThreshold: 50,
-    scoopsReward: 500,
+    scoopsReward: 25,
     updatedAt: "2026-12-01",
   },
   {
@@ -1150,7 +1187,7 @@ export const initialStoneMilestones: StoneMilestone[] = [
     level: "RSSM",
     stoneName: "Emerald",
     placementThreshold: 75,
-    scoopsReward: 500,
+    scoopsReward: 50,
     updatedAt: "2026-12-01",
   },
   {
@@ -1158,7 +1195,7 @@ export const initialStoneMilestones: StoneMilestone[] = [
     level: "RSSM",
     stoneName: "Sapphire",
     placementThreshold: 100,
-    scoopsReward: 500,
+    scoopsReward: 75,
     updatedAt: "2026-12-01",
   },
   {
@@ -1166,7 +1203,7 @@ export const initialStoneMilestones: StoneMilestone[] = [
     level: "BDA",
     stoneName: "Topaz",
     placementThreshold: 100,
-    scoopsReward: 1000,
+    scoopsReward: 50,
     updatedAt: "2026-12-01",
   },
   {
@@ -1174,7 +1211,7 @@ export const initialStoneMilestones: StoneMilestone[] = [
     level: "BDA",
     stoneName: "Emerald",
     placementThreshold: 125,
-    scoopsReward: 1000,
+    scoopsReward: 100,
     updatedAt: "2026-12-01",
   },
   {
@@ -1182,7 +1219,7 @@ export const initialStoneMilestones: StoneMilestone[] = [
     level: "BDA",
     stoneName: "Sapphire",
     placementThreshold: 150,
-    scoopsReward: 1000,
+    scoopsReward: 150,
     updatedAt: "2026-12-01",
   },
   {
@@ -1190,7 +1227,7 @@ export const initialStoneMilestones: StoneMilestone[] = [
     level: "CSO / SE / CSE",
     stoneName: "Topaz",
     placementThreshold: 150,
-    scoopsReward: 1500,
+    scoopsReward: 50,
     updatedAt: "2026-12-01",
   },
   {
@@ -1198,7 +1235,7 @@ export const initialStoneMilestones: StoneMilestone[] = [
     level: "CSO / SE / CSE",
     stoneName: "Emerald",
     placementThreshold: 200,
-    scoopsReward: 1500,
+    scoopsReward: 100,
     updatedAt: "2026-12-01",
   },
   {
@@ -1206,7 +1243,7 @@ export const initialStoneMilestones: StoneMilestone[] = [
     level: "CSO / SE / CSE",
     stoneName: "Sapphire",
     placementThreshold: 300,
-    scoopsReward: 1500,
+    scoopsReward: 150,
     updatedAt: "2026-12-01",
   },
 ];
@@ -1247,17 +1284,17 @@ export interface SeasonConfig {
   id: string;
   name: string;
   months: string[]; // YYYY-MM
-  status: "Active" | "Paused" | "Closed";
+  status: "Active" | "Upcoming" | "Completed";
   createdAt: string;
 }
 
 export const initialSeasons: SeasonConfig[] = [
   {
     id: "SEA-01",
-    name: "Season 1: January to April 2027",
+    name: "Season 1",
     months: ["2027-01", "2027-02", "2027-03", "2027-04"],
     status: "Active",
-    createdAt: "2026-12-01",
+    createdAt: "2027-01-01",
   },
 ];
 
@@ -1522,10 +1559,9 @@ export const LEDGER_TYPES = [
   "Game",
   "Redemption",
   "TDS",
-  "Manual adjustment",
 ] as const;
 
-export type LedgerType = (typeof LEDGER_TYPES)[number];
+export type LedgerType = (typeof LEDGER_TYPES)[number] | "Manual adjustment";
 export type LedgerStatus = "Completed" | "Pending" | "Reversed";
 
 export interface LedgerEntry {
@@ -1560,263 +1596,103 @@ function fieldUser(index: number): TeamUser {
   return initialUsers.find((u) => u.id === `u-f-${index}`) ?? initialUsers[0]!;
 }
 
-const sampleLedgerEntries: LedgerEntry[] = [
+export const GAME_TYPES = ["Spin the Wheel", "Scratch Card", "Mystery Box"] as const;
+export type GameType = (typeof GAME_TYPES)[number];
+export type GameStatus = "Scheduled" | "Completed" | "Draft";
+
+export interface GameOutcome {
+  id: string;
+  label: string;
+  scoops: number;
+  winningRatio: number; // integer 0-100; outcomes must sum to 100
+}
+
+export interface GameSchedule {
+  id: string;
+  date: string; // YYYY-MM-DD (unique per day)
+  gameType: GameType;
+  outcomes: GameOutcome[];
+  plays: number;
+  scoopsGiven: number;
+  status: GameStatus;
+  updatedAt: string;
+}
+
+export function expectedScoopsPer100(outcomes: GameOutcome[]): number {
+  return outcomes.reduce((sum, o) => sum + o.scoops * o.winningRatio, 0);
+}
+
+export const defaultGameOutcomes: GameOutcome[] = [
+  { id: "out-1", label: "Outcome 1", scoops: 10, winningRatio: 40 },
+  { id: "out-2", label: "Outcome 2", scoops: 25, winningRatio: 30 },
+  { id: "out-3", label: "Outcome 3", scoops: 50, winningRatio: 20 },
+  { id: "out-4", label: "Outcome 4", scoops: 100, winningRatio: 10 },
+];
+
+const gm202Outcomes: GameOutcome[] = [
+  { id: "out-1", label: "Outcome 1", scoops: 10, winningRatio: 50 },
+  { id: "out-2", label: "Outcome 2", scoops: 25, winningRatio: 25 },
+  { id: "out-3", label: "Outcome 3", scoops: 50, winningRatio: 15 },
+  { id: "out-4", label: "Outcome 4", scoops: 100, winningRatio: 10 },
+];
+
+export const initialGames: GameSchedule[] = [
   {
-    id: "TXN-9018",
-    date: "2026-12-15",
-    userId: fieldUser(0).id,
-    user: fieldUser(0).name,
-    empCode: fieldUser(0).empCode,
-    role: fieldUser(0).role,
-    region: fieldUser(0).region,
-    type: "Placement credit",
-    description: "150 verified placements credited",
-    reference: "PLC-DEC-150",
-    scoops: 500,
+    id: "GM-201",
+    date: "2027-01-05",
+    gameType: "Spin the Wheel",
+    outcomes: defaultGameOutcomes,
+    plays: 200,
+    scoopsGiven: Math.round((200 * expectedScoopsPer100(defaultGameOutcomes)) / 100),
     status: "Completed",
+    updatedAt: "2027-01-05",
   },
   {
-    id: "TXN-9017",
-    date: "2026-12-15",
-    userId: fieldUser(1).id,
-    user: fieldUser(1).name,
-    empCode: fieldUser(1).empCode,
-    role: fieldUser(1).role,
-    region: fieldUser(1).region,
-    type: "Redemption",
-    description: "Amazon Pay gift card ₹2,000",
-    reference: "RDM-4412",
-    scoops: -2000,
+    id: "GM-202",
+    date: "2027-01-12",
+    gameType: "Scratch Card",
+    outcomes: gm202Outcomes,
+    plays: 200,
+    scoopsGiven: Math.round((200 * expectedScoopsPer100(gm202Outcomes)) / 100),
     status: "Completed",
+    updatedAt: "2027-01-12",
   },
   {
-    id: "TXN-9017-TDS",
-    date: "2026-12-15",
-    userId: fieldUser(1).id,
-    user: fieldUser(1).name,
-    empCode: fieldUser(1).empCode,
-    role: fieldUser(1).role,
-    region: fieldUser(1).region,
-    type: "TDS",
-    description: "10% TDS deduction on RDM-4412",
-    reference: "TDS-4412",
-    scoops: -200,
-    status: "Completed",
-  },
-  {
-    id: "TXN-9016",
-    date: "2026-12-14",
-    userId: fieldUser(2).id,
-    user: fieldUser(2).name,
-    empCode: fieldUser(2).empCode,
-    role: fieldUser(2).role,
-    region: fieldUser(2).region,
-    type: "Game",
-    description: "Spin the Wheel · 50 Scoops prize",
-    reference: "GME-101",
-    scoops: 50,
-    status: "Completed",
-  },
-  {
-    id: "TXN-9015",
-    date: fieldUser(3).id ? "2026-12-14" : "2026-12-14",
-    userId: fieldUser(3).id,
-    user: fieldUser(3).name,
-    empCode: fieldUser(3).empCode,
-    role: fieldUser(3).role,
-    region: fieldUser(3).region,
-    type: "Scoop Stone",
-    description: "Emerald Stone unlocked (75 placements)",
-    reference: "STN-309",
-    scoops: 500,
-    status: "Completed",
-  },
-  {
-    id: "TXN-9014",
-    date: "2026-12-14",
-    userId: fieldUser(4).id,
-    user: fieldUser(4).name,
-    empCode: fieldUser(4).empCode,
-    role: fieldUser(4).role,
-    region: fieldUser(4).region,
-    type: "Redemption",
-    description: "Swiggy voucher ₹500 × 2",
-    reference: "RDM-4398",
-    scoops: -1000,
-    status: "Completed",
-  },
-  {
-    id: "TXN-9014-TDS",
-    date: "2026-12-14",
-    userId: fieldUser(4).id,
-    user: fieldUser(4).name,
-    empCode: fieldUser(4).empCode,
-    role: fieldUser(4).role,
-    region: fieldUser(4).region,
-    type: "TDS",
-    description: "10% TDS deduction on RDM-4398",
-    reference: "TDS-4398",
-    scoops: -100,
-    status: "Completed",
-  },
-  {
-    id: "TXN-9013",
-    date: "2026-12-14",
-    userId: fieldUser(5).id,
-    user: fieldUser(5).name,
-    empCode: fieldUser(5).empCode,
-    role: fieldUser(5).role,
-    region: fieldUser(5).region,
-    type: "Manual adjustment",
-    description: "Duplicate placement entry reversed",
-    reference: "ADJ-204",
-    scoops: -1000,
-    status: "Completed",
-  },
-  {
-    id: "TXN-9012",
-    date: "2026-12-13",
-    userId: fieldUser(6).id,
-    user: fieldUser(6).name,
-    empCode: fieldUser(6).empCode,
-    role: fieldUser(6).role,
-    region: fieldUser(6).region,
-    type: "Game",
-    description: "Scratch Card · 25 Scoops prize",
-    reference: "GME-102",
-    scoops: 25,
-    status: "Completed",
-  },
-  {
-    id: "TXN-9011",
-    date: "2026-12-13",
-    userId: fieldUser(7).id,
-    user: fieldUser(7).name,
-    empCode: fieldUser(7).empCode,
-    role: fieldUser(7).role,
-    region: fieldUser(7).region,
-    type: "Redemption",
-    description: "Mixer grinder 750W",
-    reference: "RDM-4361",
-    scoops: -3200,
-    status: "Pending",
-  },
-  {
-    id: "TXN-9011-TDS",
-    date: "2026-12-13",
-    userId: fieldUser(7).id,
-    user: fieldUser(7).name,
-    empCode: fieldUser(7).empCode,
-    role: fieldUser(7).role,
-    region: fieldUser(7).region,
-    type: "TDS",
-    description: "10% TDS deduction on RDM-4361",
-    reference: "TDS-4361",
-    scoops: -320,
-    status: "Pending",
-  },
-  {
-    id: "TXN-9007",
-    date: "2026-12-11",
-    userId: fieldUser(11).id,
-    user: fieldUser(11).name,
-    empCode: fieldUser(11).empCode,
-    role: fieldUser(11).role,
-    region: fieldUser(11).region,
-    type: "Manual adjustment",
-    description: "Goodwill credit approved by HO",
-    reference: "ADJ-203",
-    scoops: 500,
-    status: "Completed",
-  },
-  {
-    id: "TXN-9006",
-    date: "2026-12-10",
-    userId: fieldUser(12).id,
-    user: fieldUser(12).name,
-    empCode: fieldUser(12).empCode,
-    role: fieldUser(12).role,
-    region: fieldUser(12).region,
-    type: "Scoop Stone",
-    description: "Sapphire Stone unlocked (100 placements)",
-    reference: "STN-294",
-    scoops: 500,
-    status: "Completed",
-  },
-  {
-    id: "TXN-9004",
-    date: "2026-12-09",
-    userId: fieldUser(0).id,
-    user: fieldUser(0).name,
-    empCode: fieldUser(0).empCode,
-    role: fieldUser(0).role,
-    region: fieldUser(0).region,
-    type: "Placement credit",
-    description: "12 verified outlet placements",
-    reference: "PLC-7710",
-    scoops: 1200,
-    status: "Completed",
-  },
-  {
-    id: "TXN-9003",
-    date: "2026-12-08",
-    userId: fieldUser(14).id,
-    user: fieldUser(14).name,
-    empCode: fieldUser(14).empCode,
-    role: fieldUser(14).role,
-    region: fieldUser(14).region,
-    type: "Manual adjustment",
-    description: "Territory handover reconciliation",
-    reference: "ADJ-202",
-    scoops: 1500,
-    status: "Completed",
-  },
-  {
-    id: "TXN-9002",
-    date: "2026-12-07",
-    userId: fieldUser(15).id,
-    user: fieldUser(15).name,
-    empCode: fieldUser(15).empCode,
-    role: fieldUser(15).role,
-    region: fieldUser(15).region,
-    type: "Placement credit",
-    description: "8 verified outlet placements",
-    reference: "PLC-7642",
-    scoops: 800,
-    status: "Reversed",
-  },
-  {
-    id: "TXN-9001",
-    date: "2026-12-06",
-    userId: fieldUser(16).id,
-    user: fieldUser(16).name,
-    empCode: fieldUser(16).empCode,
-    role: fieldUser(16).role,
-    region: fieldUser(16).region,
-    type: "Manual adjustment",
-    description: "Incorrect placement upload reversal",
-    reference: "ADJ-201",
-    scoops: -800,
-    status: "Completed",
+    id: "GM-203",
+    date: "2027-04-22",
+    gameType: "Mystery Box",
+    outcomes: defaultGameOutcomes,
+    plays: 0,
+    scoopsGiven: 0,
+    status: "Scheduled",
+    updatedAt: "2027-04-14",
   },
 ];
 
-function buildInitialLedger(): LedgerEntry[] {
-  const entries: LedgerEntry[] = [...sampleLedgerEntries];
-  const sampleNetByUser = new Map<string, number>();
-  for (const e of sampleLedgerEntries) {
-    if (e.status !== "Completed") continue;
-    sampleNetByUser.set(e.userId, (sampleNetByUser.get(e.userId) ?? 0) + e.scoops);
-  }
+const REDEMPTION_DATES = ["2027-01-27", "2027-02-24", "2027-03-25", "2027-04-10"] as const;
+
+const {
+  seededVouchers: initialVoucherRedemptions,
+  seededGifts: initialPhysicalGifts,
+  initialLedger,
+} = (() => {
+  const entries: LedgerEntry[] = [];
+  const netByUser = new Map<string, number>();
+
   const fieldUsers = initialUsers.filter(
     (u) => u.role === "RSSM" || u.role === "BDA" || u.role === "CSO / SE / CSE",
   );
+
+  const ratioByLevel = new Map<string, number>(
+    initialAchievementRatios.map((r) => [r.level, r.placementsPerScoop]),
+  );
+
   fieldUsers.forEach((u, idx) => {
-    const ratio = u.role === "RSSM" ? 1 : 3;
-    const stoneBonusPerStone = u.role === "RSSM" ? 500 : u.role === "BDA" ? 1000 : 1500;
-    const stones = u.stonesUnlocked ?? 0;
-    const stoneScoops = stones * stoneBonusPerStone;
-    const gameScoops = idx % 3 === 0 ? 50 : idx % 3 === 1 ? 25 : 100;
+    const placementsPerScoop = ratioByLevel.get(u.role) ?? 1;
+    const roleMilestones = initialStoneMilestones
+      .filter((m) => m.level === u.role && m.placementThreshold !== null)
+      .sort((a, b) => (a.placementThreshold ?? 0) - (b.placementThreshold ?? 0));
+    const stones = Math.min(u.stonesUnlocked ?? 0, roleMilestones.length);
 
     const add = (
       suffix: string,
@@ -1841,120 +1717,252 @@ function buildInitialLedger(): LedgerEntry[] {
         scoops,
         status: "Completed",
       });
+      netByUser.set(u.id, (netByUser.get(u.id) ?? 0) + scoops);
     };
 
-    // Placement credits per month = monthlyPlacements * levelRatio
-    const sepScoops = (u.monthlyPlacements["2026-09"] ?? 0) * ratio;
-    const octScoops = (u.monthlyPlacements["2026-10"] ?? 0) * ratio;
-    const novScoops = (u.monthlyPlacements["2026-11"] ?? 0) * ratio;
-    const decScoops = (u.monthlyPlacements["2026-12"] ?? 0) * ratio;
-    const placementScoops = sepScoops + octScoops + novScoops + decScoops;
+    const monthRows: Array<{ mk: TrackedMonthKey; suffix: string; date: string }> = [
+      { mk: "2027-01", suffix: "JAN-E", date: "2027-01-26" },
+      { mk: "2027-02", suffix: "FEB-E", date: "2027-02-26" },
+      { mk: "2027-03", suffix: "MAR-E", date: "2027-03-26" },
+      { mk: "2027-04", suffix: "APR-E", date: "2027-04-05" },
+    ];
 
-    add(
-      "SEP-E",
-      "2026-09-26",
-      "Placement credit",
-      `September verified placements (×${ratio})`,
-      `PLC-SEP-${u.empCode}`,
-      sepScoops,
-    );
-    add(
-      "OCT-E",
-      "2026-10-26",
-      "Placement credit",
-      `October verified placements (×${ratio})`,
-      `PLC-OCT-${u.empCode}`,
-      octScoops,
-    );
-    add(
-      "NOV-E",
-      "2026-11-26",
-      "Placement credit",
-      `November verified placements (×${ratio})`,
-      `PLC-NOV-${u.empCode}`,
-      novScoops,
-    );
-    add(
-      "DEC-E",
-      "2026-12-05",
-      "Placement credit",
-      `December verified placements (×${ratio})`,
-      `PLC-DEC-${u.empCode}`,
-      decScoops,
-    );
-
-    if (stoneScoops > 0) {
+    let cumulativePlacements = 0;
+    const monthCumulative: Array<{ date: string; total: number }> = [];
+    for (const { mk, suffix, date } of monthRows) {
+      const monthPlacements = u.monthlyPlacements[mk] ?? 0;
+      cumulativePlacements += monthPlacements;
+      monthCumulative.push({ date, total: cumulativePlacements });
+      const monthScoops = calculatePlacementScoops(monthPlacements, placementsPerScoop);
       add(
-        "STN",
-        "2026-12-10",
+        suffix,
+        date,
+        "Placement credit",
+        `${monthPlacements} verified placements (${placementsPerScoop}:1)`,
+        `PLC-${mk}-${monthPlacements}`,
+        monthScoops,
+      );
+    }
+
+    for (let sIdx = 0; sIdx < stones; sIdx++) {
+      const milestone = roleMilestones[sIdx]!;
+      const threshold = milestone.placementThreshold ?? 0;
+      const reachedMonth =
+        monthCumulative.find((m) => m.total >= threshold) ??
+        monthCumulative[monthCumulative.length - 1]!;
+      add(
+        `STN-${sIdx + 1}`,
+        reachedMonth.date,
         "Scoop Stone",
-        `${stones} Scoop Stone${stones > 1 ? "s" : ""} unlocked`,
-        `STN-${u.empCode}`,
-        stoneScoops,
+        `Stone ${sIdx + 1} unlocked · ${threshold} placements`,
+        `STN-${u.empCode}-${sIdx + 1}`,
+        milestone.scoopsReward ?? 0,
       );
     }
-
-    if (gameScoops > 0) {
-      add(
-        "GME",
-        "2026-12-12",
-        "Game",
-        `Game Day prize · ${gameScoops} Scoops`,
-        `GME-${u.empCode}`,
-        gameScoops,
-      );
-    }
-
-    const totalEarned = placementScoops + stoneScoops + gameScoops;
-    const sampleNet = sampleNetByUser.get(u.id) ?? 0;
-    const maxSafeRedeem = Math.max(0, totalEarned + sampleNet - 150);
-    const targetRedeem = Math.min(
-      maxSafeRedeem,
-      Math.round((totalEarned * (0.25 + (idx % 4) * 0.05)) / 50) * 50,
-    );
-
-    const sepRed = Math.round(targetRedeem * 0.2);
-    const octRed = Math.round(targetRedeem * 0.25);
-    const novRed = Math.round(targetRedeem * 0.25);
-    const decRed = Math.max(0, targetRedeem - sepRed - octRed - novRed);
-
-    add(
-      "SEP-R",
-      "2026-09-28",
-      "Redemption",
-      "September reward redemption",
-      `RDM-SEP-${u.empCode}`,
-      -sepRed,
-    );
-    add(
-      "OCT-R",
-      "2026-10-28",
-      "Redemption",
-      "October reward redemption",
-      `RDM-OCT-${u.empCode}`,
-      -octRed,
-    );
-    add(
-      "NOV-R",
-      "2026-11-28",
-      "Redemption",
-      "November reward redemption",
-      `RDM-NOV-${u.empCode}`,
-      -novRed,
-    );
-    add(
-      "DEC-R",
-      "2026-12-08",
-      "Redemption",
-      "December reward redemption",
-      `RDM-DEC-${u.empCode}`,
-      -decRed,
-    );
   });
-  return entries;
-}
 
-export const initialLedger: LedgerEntry[] = buildInitialLedger();
+  // Distribute exact completed game Scoops across field users so ledger totals match initialGames
+  for (const game of initialGames) {
+    if (game.status !== "Completed" || game.scoopsGiven <= 0 || fieldUsers.length === 0) continue;
+    const base = Math.floor(game.scoopsGiven / fieldUsers.length);
+    const remainder = game.scoopsGiven - base * fieldUsers.length;
+    fieldUsers.forEach((u, idx) => {
+      const award = base + (idx < remainder ? 1 : 0);
+      if (award <= 0) return;
+      entries.push({
+        id: `TXN-${game.id}-${idx + 1}`,
+        date: game.date,
+        userId: u.id,
+        user: u.name,
+        empCode: u.empCode,
+        role: u.role,
+        region: u.region,
+        type: "Game",
+        description: `${game.gameType} · ${award} Scoops`,
+        reference: game.id,
+        scoops: award,
+        status: "Completed",
+      });
+      netByUser.set(u.id, (netByUser.get(u.id) ?? 0) + award);
+    });
+  }
+
+  // Build unified redemptions list from actual Rewards Catalogue items + loaded voucher codes
+  const vouchers: VoucherRedemption[] = [];
+  const gifts: PhysicalGiftRedemption[] = [];
+  const redeemedCounts = new Map<string, number>();
+  let vSeq = 501;
+  let gSeq = 701;
+
+  const voucherRewards = initialRewards.filter(
+    (r) => r.category === "Voucher" && r.status === "Active" && r.id !== "RW-107",
+  );
+  const giftRewards = initialRewards
+    .filter((r) => r.category === "Physical gift" && r.status === "Active" && r.scoops <= 2500)
+    .sort((a, b) => a.scoops - b.scoops);
+  const giftStatuses: Array<{ status: GiftStatus; needsTracking: boolean }> = [
+    { status: "Placed", needsTracking: false },
+    { status: "Packed", needsTracking: false },
+    { status: "Shipped", needsTracking: true },
+    { status: "Delivered", needsTracking: true },
+  ];
+
+  const TARGET_REDEEMED = 19_000;
+  let totalRedeemedScoops = 0;
+
+  // Seed 16–18 physical gifts across members with sufficient balance, cycling through all 4 statuses
+  const giftCandidates = [...fieldUsers].sort(
+    (a, b) => (netByUser.get(b.id) ?? 0) - (netByUser.get(a.id) ?? 0),
+  );
+  giftCandidates.forEach((u, idx) => {
+    if (gifts.length >= 18 || totalRedeemedScoops >= 10_000) return;
+    const balance = netByUser.get(u.id) ?? 0;
+    const affordableGifts = giftRewards.filter(
+      (g) => balance >= g.scoops + Math.round(g.scoops * 0.1) + 25,
+    );
+    if (affordableGifts.length === 0) return;
+    const reward = affordableGifts[idx % affordableGifts.length]!;
+    const tds = Math.round(reward.scoops * 0.1);
+    const total = reward.scoops + tds;
+    const date = REDEMPTION_DATES[idx % REDEMPTION_DATES.length]!;
+    const id = `GFT-${gSeq++}`;
+    const statusInfo = giftStatuses[gifts.length % giftStatuses.length]!;
+    gifts.push({
+      id,
+      userId: u.id,
+      userName: u.name,
+      empCode: u.empCode,
+      giftName: reward.name,
+      deliveryAddress: `${10 + idx} Market Road, ${u.territory}`,
+      baseScoops: reward.scoops,
+      tdsScoops: tds,
+      totalScoopsDeducted: total,
+      status: statusInfo.status,
+      trackingNumber: statusInfo.needsTracking ? `BD-${774100 + idx}-IN` : "",
+      redemptionDate: date,
+    });
+    redeemedCounts.set(reward.id, (redeemedCounts.get(reward.id) ?? 0) + 1);
+    entries.push(
+      {
+        id: `TXN-${id}`,
+        date,
+        userId: u.id,
+        user: u.name,
+        empCode: u.empCode,
+        role: u.role,
+        region: u.region,
+        type: "Redemption",
+        description: reward.name,
+        reference: id,
+        scoops: -reward.scoops,
+        status: "Completed",
+      },
+      {
+        id: `TXN-${id}-TDS`,
+        date,
+        userId: u.id,
+        user: u.name,
+        empCode: u.empCode,
+        role: u.role,
+        region: u.region,
+        type: "TDS",
+        description: `10% TDS deduction on ${id}`,
+        reference: `TDS-${id}`,
+        scoops: -tds,
+        status: "Completed",
+      },
+    );
+    netByUser.set(u.id, balance - total);
+    totalRedeemedScoops += reward.scoops;
+  });
+
+  // Mostly ₹250 and ₹500 vouchers across members until ~30% of Scoops issued (~19,000) is reached
+  const voucher250 = voucherRewards.find((r) => r.scoops === 250);
+  const vouchers500 = voucherRewards.filter((r) => r.scoops === 500);
+  for (let pass = 0; pass < 2 && totalRedeemedScoops < TARGET_REDEEMED; pass++) {
+    fieldUsers.forEach((u, idx) => {
+      if (totalRedeemedScoops >= TARGET_REDEEMED) return;
+      const balance = netByUser.get(u.id) ?? 0;
+      const date = REDEMPTION_DATES[(idx + pass) % REDEMPTION_DATES.length]!;
+      const preferred500 = vouchers500[(idx + pass) % vouchers500.length];
+      const reward =
+        preferred500 &&
+        idx % 3 === 0 &&
+        balance >= preferred500.scoops + Math.round(preferred500.scoops * 0.1) + 25
+          ? preferred500
+          : voucher250;
+      if (!reward) return;
+      const tds = Math.round(reward.scoops * 0.1);
+      const total = reward.scoops + tds;
+      if (balance - total < 25) return;
+      const nextCode = initialVoucherCodes.find(
+        (vc) => vc.rewardId === reward.id && vc.status === "Unused",
+      );
+      if (!nextCode) return;
+
+      const id = `VCH-${vSeq++}`;
+      nextCode.status = "Used";
+      nextCode.usedByRedemptionId = id;
+      nextCode.usedAt = date;
+
+      vouchers.push({
+        id,
+        userId: u.id,
+        userName: u.name,
+        empCode: u.empCode,
+        voucherName: reward.name,
+        voucherValueInr: reward.scoops,
+        baseScoops: reward.scoops,
+        tdsScoops: tds,
+        totalScoopsDeducted: total,
+        voucherCode: nextCode.code,
+        redemptionDate: date,
+      });
+      redeemedCounts.set(reward.id, (redeemedCounts.get(reward.id) ?? 0) + 1);
+      entries.push(
+        {
+          id: `TXN-${id}`,
+          date,
+          userId: u.id,
+          user: u.name,
+          empCode: u.empCode,
+          role: u.role,
+          region: u.region,
+          type: "Redemption",
+          description: reward.name,
+          reference: id,
+          scoops: -reward.scoops,
+          status: "Completed",
+        },
+        {
+          id: `TXN-${id}-TDS`,
+          date,
+          userId: u.id,
+          user: u.name,
+          empCode: u.empCode,
+          role: u.role,
+          region: u.region,
+          type: "TDS",
+          description: `10% TDS deduction on ${id}`,
+          reference: `TDS-${id}`,
+          scoops: -tds,
+          status: "Completed",
+        },
+      );
+      netByUser.set(u.id, balance - total);
+      totalRedeemedScoops += reward.scoops;
+    });
+  }
+
+  // Synchronize initialRewards redeemed counts with actual seeded redemptions
+  for (const reward of initialRewards) {
+    reward.redeemed = redeemedCounts.get(reward.id) ?? 0;
+  }
+
+  return { seededVouchers: vouchers, seededGifts: gifts, initialLedger: entries };
+})();
+
+export { initialVoucherRedemptions, initialPhysicalGifts, initialLedger };
 
 // Synchronize initialUsers.scoops with initialLedger net completed balances
 {
@@ -1968,56 +1976,7 @@ export const initialLedger: LedgerEntry[] = buildInitialLedger();
   }
 }
 
-export const initialScoopAdjustments: ScoopAuditEntry[] = [
-  {
-    id: "ADJ-204",
-    userId: fieldUser(5).id,
-    employeeName: fieldUser(5).name,
-    empCode: fieldUser(5).empCode,
-    direction: "Debit",
-    scoops: 1000,
-    reason: "Duplicate placement entry reversed after audit",
-    reference: "AUD-DEC-019",
-    performedBy: "HO Sales Excellence",
-    dateTime: "14 Dec 2026, 16:40",
-  },
-  {
-    id: "ADJ-203",
-    userId: fieldUser(11).id,
-    employeeName: fieldUser(11).name,
-    empCode: fieldUser(11).empCode,
-    direction: "Credit",
-    scoops: 500,
-    reason: "Goodwill credit approved by HO for delayed sync",
-    reference: "TKT-8842",
-    performedBy: "Ritika Bhatia",
-    dateTime: "11 Dec 2026, 11:15",
-  },
-  {
-    id: "ADJ-202",
-    userId: fieldUser(14).id,
-    employeeName: fieldUser(14).name,
-    empCode: fieldUser(14).empCode,
-    direction: "Credit",
-    scoops: 1500,
-    reason: "Territory handover reconciliation",
-    reference: "HO-MEMO-12",
-    performedBy: "HO Sales Excellence",
-    dateTime: "08 Dec 2026, 14:05",
-  },
-  {
-    id: "ADJ-201",
-    userId: fieldUser(16).id,
-    employeeName: fieldUser(16).name,
-    empCode: fieldUser(16).empCode,
-    direction: "Debit",
-    scoops: 800,
-    reason: "Incorrect placement upload",
-    reference: "AUD-DEC-004",
-    performedBy: "Ritika Bhatia",
-    dateTime: "06 Dec 2026, 10:22",
-  },
-];
+export const initialScoopAdjustments: ScoopAuditEntry[] = [];
 
 export const SETTINGS_NOTIFICATION_TOPICS = [
   "Game Day Alerts",
@@ -2038,10 +1997,8 @@ export const PERMISSION_KEYS = [
   "View Dashboard",
   "Manage Users",
   "Manage Regions",
-  "Manage Scoops",
   "Manage Rewards",
   "Manage Scoop Rules",
-  "Manage Broadcasts",
   "View Reports",
   "Manage Settings",
 ] as const;
@@ -2063,13 +2020,12 @@ export const initialSettings = {
   currency: "INR (₹)",
   scoopsPerRupee: 1,
   tdsPercent: 10,
-  seasonName: "Season 1: Jan to Apr 2027",
+  seasonName: "Season 1",
   seasonStart: "2027-01-01",
   seasonEnd: "2027-04-30",
   seasonStatus: "Active" as "Active" | "Paused" | "Closed",
-  seasonPlan: 51_000,
   dataSource: "Excel / CSV upload",
-  lastSuccessfulRefresh: "Tue, 15 Dec 2026, 10:30",
+  lastSuccessfulRefresh: "14 Apr 2027",
   dataRefreshStatus: "Demo",
   language: "English",
   lowAchievementAlert: 60,
@@ -2098,10 +2054,8 @@ export const initialSettings = {
       "View Dashboard": true,
       "Manage Users": true,
       "Manage Regions": true,
-      "Manage Scoops": true,
       "Manage Rewards": true,
       "Manage Scoop Rules": true,
-      "Manage Broadcasts": true,
       "View Reports": true,
       "Manage Settings": true,
     },
@@ -2109,10 +2063,8 @@ export const initialSettings = {
       "View Dashboard": true,
       "Manage Users": false,
       "Manage Regions": false,
-      "Manage Scoops": false,
       "Manage Rewards": false,
       "Manage Scoop Rules": false,
-      "Manage Broadcasts": false,
       "View Reports": true,
       "Manage Settings": false,
     },
@@ -2120,10 +2072,8 @@ export const initialSettings = {
       "View Dashboard": true,
       "Manage Users": false,
       "Manage Regions": false,
-      "Manage Scoops": false,
       "Manage Rewards": false,
       "Manage Scoop Rules": false,
-      "Manage Broadcasts": false,
       "View Reports": false,
       "Manage Settings": false,
     },
@@ -2131,10 +2081,8 @@ export const initialSettings = {
       "View Dashboard": true,
       "Manage Users": false,
       "Manage Regions": false,
-      "Manage Scoops": false,
       "Manage Rewards": false,
       "Manage Scoop Rules": false,
-      "Manage Broadcasts": false,
       "View Reports": false,
       "Manage Settings": false,
     },
@@ -2142,10 +2090,8 @@ export const initialSettings = {
       "View Dashboard": true,
       "Manage Users": false,
       "Manage Regions": false,
-      "Manage Scoops": false,
       "Manage Rewards": false,
       "Manage Scoop Rules": false,
-      "Manage Broadcasts": false,
       "View Reports": false,
       "Manage Settings": false,
     },
@@ -2216,81 +2162,6 @@ export const initialNudges: AsmNudge[] = [
 // Engagement Games (HO)
 // ---------------------------------------------------------------------------
 
-export const GAME_TYPES = ["Spin the Wheel", "Scratch Card", "Mystery Box"] as const;
-export type GameType = (typeof GAME_TYPES)[number];
-export type GameStatus = "Scheduled" | "Completed" | "Draft";
-
-export interface GameOutcome {
-  id: string;
-  label: string;
-  scoops: number;
-  winningRatio: number; // integer 0-100; outcomes must sum to 100
-}
-
-export interface GameSchedule {
-  id: string;
-  date: string; // YYYY-MM-DD (unique per day)
-  gameType: GameType;
-  outcomes: GameOutcome[];
-  plays: number;
-  scoopsGiven: number;
-  status: GameStatus;
-  updatedAt: string;
-}
-
-export function expectedScoopsPer100(outcomes: GameOutcome[]): number {
-  return outcomes.reduce((sum, o) => sum + o.scoops * o.winningRatio, 0);
-}
-
-export const defaultGameOutcomes: GameOutcome[] = [
-  { id: "out-1", label: "Outcome 1", scoops: 10, winningRatio: 40 },
-  { id: "out-2", label: "Outcome 2", scoops: 25, winningRatio: 30 },
-  { id: "out-3", label: "Outcome 3", scoops: 50, winningRatio: 20 },
-  { id: "out-4", label: "Outcome 4", scoops: 100, winningRatio: 10 },
-];
-
-export const initialGames: GameSchedule[] = [
-  {
-    id: "GM-201",
-    date: "2027-01-05",
-    gameType: "Spin the Wheel",
-    outcomes: defaultGameOutcomes,
-    plays: 1420,
-    scoopsGiven: 30_850,
-    status: "Completed",
-    updatedAt: "2027-01-05",
-  },
-  {
-    id: "GM-202",
-    date: "2027-01-12",
-    gameType: "Scratch Card",
-    outcomes: [
-      { id: "out-1", label: "Outcome 1", scoops: 10, winningRatio: 50 },
-      { id: "out-2", label: "Outcome 2", scoops: 25, winningRatio: 25 },
-      { id: "out-3", label: "Outcome 3", scoops: 50, winningRatio: 15 },
-      { id: "out-4", label: "Outcome 4", scoops: 100, winningRatio: 10 },
-    ],
-    plays: 1180,
-    scoopsGiven: 22_300,
-    status: "Completed",
-    updatedAt: "2027-01-12",
-  },
-  {
-    id: "GM-203",
-    date: "2027-01-19",
-    gameType: "Mystery Box",
-    outcomes: defaultGameOutcomes,
-    plays: 0,
-    scoopsGiven: 0,
-    status: "Scheduled",
-    updatedAt: "2027-01-15",
-  },
-];
-
-// ---------------------------------------------------------------------------
-// Redemptions & TDS (HO)
-// ---------------------------------------------------------------------------
-
 export function calculateTdsScoops(baseScoops: number, tdsPercent: number): number {
   return Math.round((baseScoops * tdsPercent) / 100);
 }
@@ -2339,141 +2210,36 @@ export interface RedemptionAuditEntry {
   timestamp: string;
 }
 
-export const initialVoucherRedemptions: VoucherRedemption[] = [
-  {
-    id: "VCH-501",
-    userId: fieldUser(1).id,
-    userName: fieldUser(1).name,
-    empCode: fieldUser(1).empCode,
-    voucherName: "Amazon Pay Gift Card ₹2,000",
-    voucherValueInr: 2000,
-    baseScoops: 2000,
-    tdsScoops: 200,
-    totalScoopsDeducted: 2200,
-    voucherCode: "AMZ-KWIL-8841-2910",
-    redemptionDate: "2026-12-15",
-  },
-  {
-    id: "VCH-502",
-    userId: fieldUser(4).id,
-    userName: fieldUser(4).name,
-    empCode: fieldUser(4).empCode,
-    voucherName: "Swiggy Voucher ₹500 × 2",
-    voucherValueInr: 1000,
-    baseScoops: 1000,
-    tdsScoops: 100,
-    totalScoopsDeducted: 1100,
-    voucherCode: "SWG-KWIL-4419-7732",
-    redemptionDate: "2026-12-14",
-  },
-  {
-    id: "VCH-503",
-    userId: fieldUser(10).id,
-    userName: fieldUser(10).name,
-    empCode: fieldUser(10).empCode,
-    voucherName: "PVR INOX Movie Voucher ₹800",
-    voucherValueInr: 800,
-    baseScoops: 800,
-    tdsScoops: 80,
-    totalScoopsDeducted: 880,
-    voucherCode: "PVR-KWIL-3104-6621",
-    redemptionDate: "2026-12-11",
-  },
-  {
-    id: "VCH-504",
-    userId: fieldUser(13).id,
-    userName: fieldUser(13).name,
-    empCode: fieldUser(13).empCode,
-    voucherName: "Zomato Voucher ₹1,500",
-    voucherValueInr: 1500,
-    baseScoops: 1500,
-    tdsScoops: 150,
-    totalScoopsDeducted: 1650,
-    voucherCode: "ZMT-KWIL-9921-1084",
-    redemptionDate: "2026-12-10",
-  },
-];
-
-export const initialPhysicalGifts: PhysicalGiftRedemption[] = [
-  {
-    id: "GFT-701",
-    userId: fieldUser(7).id,
-    userName: fieldUser(7).name,
-    empCode: fieldUser(7).empCode,
-    giftName: "Mixer Grinder 750W",
-    deliveryAddress: "14 MG Road, Indiranagar, Bengaluru 560038",
-    baseScoops: 3200,
-    tdsScoops: 320,
-    totalScoopsDeducted: 3520,
-    status: "Placed",
-    trackingNumber: "",
-    redemptionDate: "2026-12-15",
-  },
-  {
-    id: "GFT-702",
-    userId: fieldUser(3).id,
-    userName: fieldUser(3).name,
-    empCode: fieldUser(3).empCode,
-    giftName: "Bluetooth Neckband Earphones",
-    deliveryAddress: "204 Sai Residency, Andheri East, Mumbai 400069",
-    baseScoops: 1200,
-    tdsScoops: 120,
-    totalScoopsDeducted: 1320,
-    status: "Packed",
-    trackingNumber: "",
-    redemptionDate: "2026-12-14",
-  },
-  {
-    id: "GFT-703",
-    userId: fieldUser(0).id,
-    userName: fieldUser(0).name,
-    empCode: fieldUser(0).empCode,
-    giftName: "Smartwatch Fitness Edition",
-    deliveryAddress: "48 Park Street, Kolkata 700016",
-    baseScoops: 2500,
-    tdsScoops: 250,
-    totalScoopsDeducted: 2750,
-    status: "Shipped",
-    trackingNumber: "BD-774192830-IN",
-    redemptionDate: "2026-12-12",
-  },
-  {
-    id: "GFT-704",
-    userId: fieldUser(8).id,
-    userName: fieldUser(8).name,
-    empCode: fieldUser(8).empCode,
-    giftName: "Stainless Steel Flask & Tiffin Set",
-    deliveryAddress: "19 Jubilee Hills, Hyderabad 500033",
-    baseScoops: 600,
-    tdsScoops: 60,
-    totalScoopsDeducted: 660,
-    status: "Delivered",
-    trackingNumber: "DLV-99104211-IN",
-    redemptionDate: "2026-12-08",
-  },
-];
-
 export const initialRedemptionAudit: RedemptionAuditEntry[] = [
   {
     id: "RAUD-102",
-    redemptionId: "GFT-704",
-    giftName: "Stainless Steel Flask & Tiffin Set",
-    employeeName: fieldUser(8).name,
+    redemptionId: initialPhysicalGifts.find((g) => g.status === "Delivered")?.id ?? "GFT-704",
+    giftName:
+      initialPhysicalGifts.find((g) => g.status === "Delivered")?.giftName ??
+      "Scoop Club Insulated Travel Tumbler",
+    employeeName:
+      initialPhysicalGifts.find((g) => g.status === "Delivered")?.userName ?? fieldUser(8).name,
     previousStatus: "Shipped",
     newStatus: "Delivered",
-    trackingNumber: "DLV-99104211-IN",
+    trackingNumber:
+      initialPhysicalGifts.find((g) => g.status === "Delivered")?.trackingNumber ||
+      "DLV-99104211-IN",
     performedBy: "HO Sales Excellence",
-    timestamp: "11 Dec 2026, 15:20",
+    timestamp: "11 Apr 2027, 15:20",
   },
   {
     id: "RAUD-101",
-    redemptionId: "GFT-703",
-    giftName: "Smartwatch Fitness Edition",
-    employeeName: fieldUser(0).name,
+    redemptionId: initialPhysicalGifts.find((g) => g.status === "Shipped")?.id ?? "GFT-703",
+    giftName:
+      initialPhysicalGifts.find((g) => g.status === "Shipped")?.giftName ??
+      "KWIL Champion Polo & Cap Kit",
+    employeeName:
+      initialPhysicalGifts.find((g) => g.status === "Shipped")?.userName ?? fieldUser(0).name,
     previousStatus: "Packed",
     newStatus: "Shipped",
-    trackingNumber: "BD-774192830-IN",
+    trackingNumber:
+      initialPhysicalGifts.find((g) => g.status === "Shipped")?.trackingNumber || "BD-774192830-IN",
     performedBy: "HO Sales Excellence",
-    timestamp: "13 Dec 2026, 11:05",
+    timestamp: "13 Apr 2027, 11:05",
   },
 ];
